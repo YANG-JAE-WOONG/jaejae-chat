@@ -9,15 +9,24 @@
       "id": "yjw",
       "name": "양재웅",
       "student_id": "2191051",
-      "emails": ["yang.jaewoong7471@gmail.com"],
-      "names": ["YJW", "양재웅"]
+      "emails": [
+        "yang.jaewoong7471@gmail.com"
+      ],
+      "names": [
+        "YJW",
+        "양재웅"
+      ]
     },
     {
       "id": "ojw",
       "name": "오재우",
       "student_id": "2291114",
-      "emails": [],
-      "names": ["오재우"]
+      "emails": [
+        "slowsololow@gmail.com"
+      ],
+      "names": [
+        "오재우"
+      ]
     }
   ],
   "schedule": {
