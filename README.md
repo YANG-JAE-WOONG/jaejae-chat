@@ -8,7 +8,7 @@ Java 소켓(TCP)으로 여러 사용자가 동시에 접속하고, 화면은 Swi
 
 | 팀원 | 학번 | GitHub |
 |---|---|---|
-| 양재웅 | 2191051 | |
+| 양재웅 | 2191051 | [@YANG-JAE-WOONG](https://github.com/YANG-JAE-WOONG) |
 | 오재우 | 2291114 | |
 
 ## 주요 기능과 우선순위
@@ -50,7 +50,7 @@ Client (Swing) ── 메시지 입력 · 이모티콘 · 투표 참여 · 대�
 ### 처음 받을 때
 
 ```bash
-git clone https://github.com/<owner>/jaejae-chat.git   # 저장 경로에 한글·공백 넣지 않기
+git clone https://github.com/YANG-JAE-WOONG/jaejae-chat.git   # 저장 경로에 한글·공백 넣지 않기
 ```
 
 Eclipse → **File › Import › Existing Projects into Workspace** 로 엽니다.
