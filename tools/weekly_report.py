@@ -39,6 +39,10 @@ NOT_METHODS = {"if", "for", "while", "switch", "catch", "synchronized", "return"
 DATE_HEADING_RE = re.compile(r"^##\s+(\d{4}-\d{2}-\d{2})\s*$")
 SUB_HEADING_RE = re.compile(r"^###\s+(.+?)\s*$")
 IMAGE_RE = re.compile(r"(!\[[^\]]*\]\()([^)\s]+)(\))")
+PLAN_WEEK_RE = re.compile(r"^###\s+(\d+)주차\b\s*(.*?)\s*$")
+PLAN_SUB_RE = re.compile(r"^####\s+(.+?)\s*$")
+PLAN_ITEM_RE = re.compile(r"^- \[([ xX])\]\s+(.+?)\s*$")
+PLAN_TOGETHER, PLAN_CHECKS = "함께", "완료 기준"
 
 
 # ── 주차 계산 ──────────────────────────────────────────────────────────────
@@ -225,6 +229,49 @@ def rebase_images(lines: list[str], src_dir: Path, out_dir: Path) -> list[str]:
     return [IMAGE_RE.sub(fix, l) for l in lines]
 
 
+# ── 계획표 (docs/PLAN.md) ──────────────────────────────────────────────────
+def parse_plan(path: Path, week: int) -> dict:
+    """`### N주차 ...` 절 아래 `#### 이름` 별 체크박스 항목을 모은다.
+
+    반환: {"title": str, "groups": {이름: [(완료여부, 내용), ...]}} — 절이 없으면 빈 dict.
+    들여쓴 하위 항목과 체크박스가 아닌 줄은 무시한다.
+    """
+    if not path.exists():
+        return {}
+    plan: dict = {}
+    cur_week, group = None, None
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        m = PLAN_WEEK_RE.match(raw)
+        if m:
+            cur_week, group = int(m.group(1)), None
+            if cur_week == week:
+                plan = {"title": m.group(2).lstrip("·—- ").strip(), "groups": {}}
+            continue
+        if raw.startswith("## ") or raw.startswith("### "):
+            cur_week, group = None, None
+            continue
+        if cur_week != week:
+            continue
+        m = PLAN_SUB_RE.match(raw)
+        if m:
+            group = m.group(1)
+            plan["groups"].setdefault(group, [])
+            continue
+        m = PLAN_ITEM_RE.match(raw)
+        if m and group:
+            plan["groups"][group].append((m.group(1) != " ", m.group(2)))
+    return plan
+
+
+def plan_items(plan: dict, member: dict, group: str | None = None) -> list[tuple[bool, str]]:
+    """본인 이름(또는 지정 그룹)의 항목. 이름은 report_config 의 name 과 같아야 한다."""
+    return list(plan.get("groups", {}).get(group or member["name"], []))
+
+
+def check_list(items: list[tuple[bool, str]]) -> list[str]:
+    return [f"- {'✅' if done else '⬜'} {text}" for done, text in items]
+
+
 # ── 보고서 ─────────────────────────────────────────────────────────────────
 DEVLOG_KEYS = {"ai": ["AI", "생성형", "ChatGPT", "Claude", "Gemini"],
                "done": ["한 일", "진행", "구현"], "problem": ["문제", "트러블", "이슈"],
@@ -248,7 +295,11 @@ def todo(text: str) -> str:
 
 def render(cfg: dict, member: dict, week: int, since: datetime, until: datetime,
            commits: list[Commit], files: list[dict], symbols: dict[str, list[str]],
-           excerpts: list[Hunk], devlog: dict[str, list[str]]) -> str:
+           excerpts: list[Hunk], devlog: dict[str, list[str]],
+           plan: dict | None = None, next_plan: dict | None = None) -> str:
+    plan, next_plan = plan or {}, next_plan or {}
+    mine, together = plan_items(plan, member), plan_items(plan, member, PLAN_TOGETHER)
+    checks = plan_items(plan, member, PLAN_CHECKS)
     period = f"{since:%Y-%m-%d %H:%M} ~ {until - timedelta(minutes=1):%Y-%m-%d %H:%M}"
     L: list[str] = []
     w = L.append
@@ -262,11 +313,24 @@ def render(cfg: dict, member: dict, week: int, since: datetime, until: datetime,
     w(f"| {cfg['project']} | {cfg['team']} | {member['student_id']} | {member['name']} | {week}주차 | {period} |\n")
 
     w("## 2. 본인 담당 내용 (이번 주에 구현한 기능)\n")
-    plan = cfg.get("schedule", {}).get(str(week))
-    if plan:
-        w(f"- 제안서상 이번 주 목표: {plan}")
+    goal = cfg.get("schedule", {}).get(str(week))
+    if goal:
+        w(f"- 제안서상 이번 주 목표: {goal}")
     w(f"- 이번 주 커밋 {len(commits)}개 · 변경 파일 {len(files)}개 · "
       f"+{sum(f['added'] for f in files)} / -{sum(f['removed'] for f in files)} 줄\n")
+    if plan:
+        w(f"### 계획 대비 진행 (docs/PLAN.md · {plan['title'] or f'{week}주차'})\n")
+        w(f"**내 담당** — 완료 {sum(d for d, _ in mine)} / {len(mine)}\n")
+        L.extend(check_list(mine) or ["- (계획표에 내 항목이 없습니다)"])
+        w("")
+        if together:
+            w("**함께 정한 것**\n")
+            L.extend(check_list(together))
+            w("")
+        w(todo("계획과 달라진 점(추가·변경·미완료)이 있으면 이유를 한두 문장으로 적으세요. "
+               "체크 상태가 실제와 다르면 PLAN.md 와 이 목록을 함께 고치세요.") + "\n")
+    else:
+        w(todo(f"docs/PLAN.md 에 '### {week}주차' 절이 없습니다. 이번 주 계획을 직접 적으세요.") + "\n")
     if devlog["done"]:
         w("### 진행한 일 (devlog)\n")
         L.extend(devlog["done"])
@@ -321,7 +385,11 @@ def render(cfg: dict, member: dict, week: int, since: datetime, until: datetime,
         w("")
     w(todo("해결한 문제마다 '수정 전 현상 → 원인(또는 추정 원인) → 시도·수정 내용 → 수정 후 달라진 결과와 그 이유' "
            "순서로 정리하세요. 해결하지 못한 문제는 6번으로 옮깁니다.") + "\n")
-    w(todo("정상 동작이라고 판단한 테스트 조건과 근거, 그리고 아직 시험해 보지 않은 다른 예외 상황"
+    if checks:
+        w("### 이번 주 완료 기준 (테스트 시나리오 · docs/PLAN.md)\n")
+        L.extend(check_list(checks))
+        w("")
+    w(todo("정상 동작이라고 판단한 테스트 조건과 근거(위 완료 기준을 실제로 어떻게 돌렸고 무엇을 봤는지), 그리고 아직 시험해 보지 않은 다른 예외 상황"
            "(예: 접속 중 강제 종료, 동시에 같은 방 입장)을 적으세요.") + "\n")
     if devlog["ai"]:
         w("### 생성형 AI 활용과 이해한 내용 (devlog)\n")
@@ -337,6 +405,17 @@ def render(cfg: dict, member: dict, week: int, since: datetime, until: datetime,
         w(todo("이번 주에 새로 배우거나 이해한 내용을 적으세요.") + "\n")
 
     w("## 6. 남은 문제와 다음 계획\n")
+    left = [t for d, t in mine + together + checks if not d]
+    if left:
+        w("### 계획 중 끝내지 못한 항목 (docs/PLAN.md)\n")
+        L.extend(f"- {t}" for t in left)
+        w("")
+        w(todo("항목마다 못 끝낸 이유(막힌 지점·추정 원인)와 다음 주 처리 방법을 적으세요. PLAN.md 다음 주 절에 (이월)로 옮기세요.") + "\n")
+    nxt_mine = plan_items(next_plan, member)
+    if nxt_mine:
+        w(f"### 다음 주 내 담당 (docs/PLAN.md · {next_plan['title'] or f'{week + 1}주차'})\n")
+        L.extend(f"- {t}" for _, t in nxt_mine)
+        w("")
     if devlog["next"]:
         L.extend(devlog["next"])
         w("")
@@ -441,8 +520,11 @@ def main(argv: list[str] | None = None) -> int:
                 for t, ls in parse_devlog(devlog_path, since, until).items()}
     files = [f for f in summarize_files(commits) if not f["path"].startswith("docs/devlog/")]
 
+    plan_path = repo / "docs" / "PLAN.md"
+    plan, next_plan = parse_plan(plan_path, week), parse_plan(plan_path, week + 1)
     md = render(cfg, member, week, since, until, commits, files,
-                changed_symbols(hunks), pick_excerpts(hunks), devlog_group(sections))
+                changed_symbols(hunks), pick_excerpts(hunks), devlog_group(sections),
+                plan, next_plan)
     base = f"{member['student_id']}_{member['name']}_{week}주차_보고서"
     md_path = out_dir / f"{base}.md"
     kept = md_path.exists() and not args.force
@@ -455,6 +537,7 @@ def main(argv: list[str] | None = None) -> int:
         "member": member, "plan": cfg.get("schedule", {}).get(str(week)),
         "commits": [c.__dict__ for c in commits], "files": files,
         "symbols": changed_symbols(hunks), "devlog": sections,
+        "plan": plan, "next_plan": next_plan,
     }
     (out_dir / f"{member['id']}_facts.json").write_text(
         json.dumps(facts, ensure_ascii=False, indent=2), encoding="utf-8")
