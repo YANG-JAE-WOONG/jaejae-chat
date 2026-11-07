@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """주간 보고서 초안 생성기.
 
-그 주에 '내가' 실제로 커밋한 이력과 devlog 메모를 모아 교수님 양식(6개 항목)의
-보고서 초안을 만든다. 사실(커밋·변경 파일·코드 발췌·devlog)만 채우고,
+그 주에 '내가' 실제로 커밋한 이력과 devlog 메모를 모아 교수님 양식(6개 항목,
+docs/REPORT_GUIDE.md)의 보고서 초안을 만든다. 사실(커밋·변경 파일·코드 발췌·devlog)만 채우고,
 '왜 그렇게 했는가 / 무엇을 배웠는가' 같은 서술은 ✍️ 자리로 비워 둔다.
 
     python3 tools/weekly_report.py                 # 이번 주차, git 이메일로 본인 판별
@@ -226,7 +226,8 @@ def rebase_images(lines: list[str], src_dir: Path, out_dir: Path) -> list[str]:
 
 
 # ── 보고서 ─────────────────────────────────────────────────────────────────
-DEVLOG_KEYS = {"done": ["한 일", "진행", "구현"], "problem": ["문제", "트러블", "이슈"],
+DEVLOG_KEYS = {"ai": ["AI", "생성형", "ChatGPT", "Claude", "Gemini"],
+               "done": ["한 일", "진행", "구현"], "problem": ["문제", "트러블", "이슈"],
                "learned": ["배운 점", "배운", "새로 안"], "next": ["다음", "계획", "TODO"]}
 
 
@@ -260,7 +261,7 @@ def render(cfg: dict, member: dict, week: int, since: datetime, until: datetime,
     w("|---|---|---|---|---|---|")
     w(f"| {cfg['project']} | {cfg['team']} | {member['student_id']} | {member['name']} | {week}주차 | {period} |\n")
 
-    w("## 2. 본인 담당 내용\n")
+    w("## 2. 본인 담당 내용 (이번 주에 구현한 기능)\n")
     plan = cfg.get("schedule", {}).get(str(week))
     if plan:
         w(f"- 제안서상 이번 주 목표: {plan}")
@@ -280,14 +281,17 @@ def render(cfg: dict, member: dict, week: int, since: datetime, until: datetime,
         w("")
     else:
         w(todo("이번 기간에 본인 커밋이 없습니다. 진행한 내용(설계·조사·테스트 등)을 직접 적으세요.") + "\n")
-    w(todo("구현·동작·테스트한 내용을 2~4문장으로 요약하고, 위 표의 '프로젝트 내 역할' 칸을 채우세요.") + "\n")
+    w(todo("이번 주 구현한 기능을 한 줄로 쓰고, 구현·동작·테스트한 내용을 2~4문장으로 요약한 뒤 "
+           "위 표의 '프로젝트 내 역할' 칸을 채우세요. 수업 예제(다중 클라이언트 코드)에서 출발한 부분은 "
+           "예제에 원래 있던 것과 이번 주 직접 바꾸거나 추가한 것을 구분하세요.") + "\n")
 
-    w("## 3. 전체적인 동작 흐름\n")
-    w(todo("이번 주 직접 만든 부분이 실행될 때의 순서를 단계별로 적으세요. "
+    w("## 3. 전체적인 동작 흐름 (해당 기능에 대한 알고리즘)\n")
+    w(todo("2번의 기능이 실행될 때의 순서(알고리즘)를 단계별로 적으세요. 각 단계가 어느 스레드에서 "
+           "무엇을 기다리는지도 함께 적으면 4번 코드 설명과 이어집니다. "
            "(예: 클라이언트 입력 → 프로토콜 문자열 생성 → 서버 수신 스레드 → 방 목록 조회 → 같은 방 사용자에게 전송 → 화면 갱신)"))
     w("\n1. \n2. \n3. \n")
 
-    w("## 4. 이해한 핵심 코드 설명 및 실습 결과\n")
+    w("## 4. 이해한 핵심 코드 설명 및 실습 결과 (알고리즘을 바탕으로 코딩 및 결과)\n")
     if excerpts:
         w("<!-- 발췌 후보입니다. 핵심이 아닌 것은 지우고, 필요하면 범위를 직접 조정하세요. -->\n")
     for i, h in enumerate(excerpts, 1):
@@ -299,21 +303,32 @@ def render(cfg: dict, member: dict, week: int, since: datetime, until: datetime,
         if len(h.lines) > MAX_EXCERPT_LINES:
             w("// ... (생략)")
         w("```\n")
-        w(todo("역할: 이 코드는 무엇을 하는가?") + "\n")
+        w(todo("역할: 이 코드는 무엇을 하는가? (3번 흐름의 몇 번 단계를 구현한 코드인가?)") + "\n")
         w(todo("동작 원리: 어떤 순서로, 어떤 스레드에서 실행되는가?") + "\n")
         w(todo("이 방식으로 구현한 이유 (다른 방법과 비교하면?)") + "\n")
+        w(todo("생성형 AI의 도움을 받은 코드라면: 받은 코드에서 무엇을 이해했고, 무엇을 왜 고쳤는가? "
+               "(해당 없으면 이 줄을 지우세요)") + "\n")
     if not excerpts:
         w(todo("이번 주 핵심 코드를 직접 발췌해 설명하세요.") + "\n")
     w("### 실행 결과\n")
-    w(todo("실행 화면 캡처나 서버 로그를 넣으세요. (예: `![서버 로그](../../docs/devlog/img/파일명.png)`)") + "\n")
+    w(todo("실행 화면 캡처나 서버 로그를 넣고, 어떤 조건으로 실행했는지(클라이언트 수, 입력 순서 등)와 "
+           "결과를 어떻게 해석했는지 적으세요. (예: `![서버 로그](../../docs/devlog/img/파일명.png)`)") + "\n")
 
     w("## 5. 문제 해결 과정 및 새롭게 배운 내용\n")
     if devlog["problem"]:
         w("### 문제 해결 과정 (devlog)\n")
         L.extend(devlog["problem"])
         w("")
-    w(todo("문제마다 '수정 전 현상 → 원인(추정) → 시도·수정 → 수정 후 결과와 그 이유' 순서로 정리하세요. "
-           "문제가 없었다면 정상 동작이라고 판단한 테스트 조건과 근거를 적으세요.") + "\n")
+    w(todo("해결한 문제마다 '수정 전 현상 → 원인(또는 추정 원인) → 시도·수정 내용 → 수정 후 달라진 결과와 그 이유' "
+           "순서로 정리하세요. 해결하지 못한 문제는 6번으로 옮깁니다.") + "\n")
+    w(todo("정상 동작이라고 판단한 테스트 조건과 근거, 그리고 아직 시험해 보지 않은 다른 예외 상황"
+           "(예: 접속 중 강제 종료, 동시에 같은 방 입장)을 적으세요.") + "\n")
+    if devlog["ai"]:
+        w("### 생성형 AI 활용과 이해한 내용 (devlog)\n")
+        L.extend(devlog["ai"])
+        w("")
+    w(todo("생성형 AI의 도움을 받았다면 어떤 문제로 무엇을 물었고, 생성된 코드를 어떻게 이해해 본인 코드로 "
+           "만들었는지(그대로 쓰지 않고 바꾼 점) 적으세요. 사용하지 않았다면 이 줄을 지우세요.") + "\n")
     if devlog["learned"]:
         w("### 새롭게 배운 내용 (devlog)\n")
         L.extend(devlog["learned"])
@@ -328,7 +343,8 @@ def render(cfg: dict, member: dict, week: int, since: datetime, until: datetime,
     nxt = cfg.get("schedule", {}).get(str(week + 1))
     if nxt:
         w(f"- 제안서상 다음 주 목표: {nxt}\n")
-    w(todo("아직 이해하지 못했거나 해결하지 못한 내용을 적으세요.") + "\n")
+    w(todo("아직 이해하지 못했거나 해결하지 못한 내용을 적으세요. 미해결 문제는 현상 → 추정 원인 → "
+           "다음에 시도할 방법 순서로 씁니다.") + "\n")
 
     if devlog["etc"]:
         w("## (참고) 기타 devlog 메모\n")
@@ -434,6 +450,7 @@ def main(argv: list[str] | None = None) -> int:
         md_path.write_text(md, encoding="utf-8")
 
     facts = {
+        "guide": "docs/REPORT_GUIDE.md",
         "week": week, "since": since.isoformat(), "until": until.isoformat(),
         "member": member, "plan": cfg.get("schedule", {}).get(str(week)),
         "commits": [c.__dict__ for c in commits], "files": files,
