@@ -96,6 +96,20 @@ class RepoTest(unittest.TestCase):
         snap = wr.snapshot_ref(self.repo, until)
         self.assertEqual(snap, wr.git(self.repo, "rev-parse", "HEAD~1").strip())
 
+    def test_team_files_hidden_from_report_and_zip(self):
+        attrs = "/tools export-ignore\n/tools/** export-ignore\n/.gitattributes export-ignore\n"
+        self.commit(".gitattributes", attrs, "규칙", "2026-11-05T09:00:00", ME["emails"][0])
+        self.commit("tools/x.py", "print()\n", "[문서] 보고서 툴", "2026-11-06T09:00:00", ME["emails"][0])
+        self.commit("src/ChatServer.java", SERVER_V1, "[기능] 서버", "2026-11-06T10:00:00", ME["emails"][0])
+        since, until = wr.week_window(CFG, 10)
+        mine = wr.drop_hidden(self.repo, wr.collect_commits(self.repo, ME, since, until))
+        self.assertEqual([c.subject for c in mine], ["[기능] 서버"])
+
+        out = Path(self.tmp.name) / "out.zip"
+        names = wr.export_zip(self.repo, wr.snapshot_ref(self.repo, until), out)
+        inner = sorted(n.split("/", 1)[1] for n in names)
+        self.assertEqual(inner, ["src/ChatServer.java"])   # tools/, .gitattributes, .git 없음
+
     def test_matches_by_name_when_email_differs(self):
         self.commit("a.txt", "a\n", "다른 PC에서", "2026-11-06T10:00:00", "other@pc.local", name="YJW")
         mine = wr.collect_commits(self.repo, ME, *wr.week_window(CFG, 10))
@@ -191,6 +205,29 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(wr.plan_items(wr.parse_plan(self.path, 11), ME), [(False, "방 관리")])
         self.assertEqual(wr.parse_plan(self.path, 12), {})
         self.assertEqual(wr.parse_plan(Path(self.tmp.name) / "없음.md", 10), {})
+
+    def test_role_groups_follow_owner_table(self):
+        text = """| 역할 | 담당자 | 맡는 것 |
+|---|---|---|
+| 서버 | 오재우 | 접속 |
+| 클라이언트 |  | 화면 |
+
+### 10주차 · 기반
+#### 서버
+- [x] 예제 분리
+#### 클라이언트
+- [ ] 로그인 화면
+"""
+        self.path.write_text(text, encoding="utf-8")
+        plan = wr.parse_plan(self.path, 10)
+        self.assertEqual(plan["roles"], {"서버": "오재우", "클라이언트": ""})
+        self.assertEqual(wr.plan_items(plan, MATE), [(True, "예제 분리")])
+        self.assertEqual(wr.plan_items(plan, ME), [])              # 담당 미정
+        since, until = wr.week_window(CFG, 10)
+        md = wr.render(CFG, ME, 10, since, until, [], [], {}, [], wr.devlog_group({}), plan, {})
+        self.assertIn("담당자 칸을 채우세요", md)
+        md = wr.render(CFG, MATE, 10, since, until, [], [], {}, [], wr.devlog_group({}), plan, {})
+        self.assertIn("**내 담당 (서버)** — 완료 1 / 1", md)
 
     def test_render_puts_plan_in_sections_2_5_6(self):
         since, until = wr.week_window(CFG, 10)
