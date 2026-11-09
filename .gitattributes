@@ -7,3 +7,17 @@
 *.gif binary
 *.pdf binary
 *.zip binary
+
+# 제출용 압축본(git archive)에서 빼는 팀 운영 파일 — 프로젝트 결과물이 아닌 것
+# tools/weekly_report.py 의 보고서 변경 파일 표·커밋 목록에서도 같은 기준으로 제외합니다.
+/.claude                export-ignore
+/.claude/**             export-ignore
+/tools                  export-ignore
+/tools/**               export-ignore
+/docs/devlog            export-ignore
+/docs/devlog/**         export-ignore
+/docs/PLAN.md           export-ignore
+/docs/REPORT_GUIDE.md   export-ignore
+/CONTRIBUTING.md        export-ignore
+/.gitignore             export-ignore
+/.gitattributes         export-ignore
