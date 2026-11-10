@@ -44,6 +44,7 @@ Client (Swing) ── 메시지 입력 · 이모티콘 · 투표 참여 · 대�
 | `test/jaejae.test` | `TestClient`(콘솔 클라이언트) · `ServerScenarioTest`(서버 자동 시나리오 테스트) | 양재웅 |
 
 메시지 형식은 [docs/PROTOCOL.md](docs/PROTOCOL.md) 에 있습니다. 서버와 클라이언트는 이 약속만 보고 각자 개발합니다.
+클라이언트 개발 지침과 서버 연동 체크리스트는 [docs/CLIENT_GUIDE.md](docs/CLIENT_GUIDE.md) 에 있습니다.
 
 ### 실행
 
@@ -86,6 +87,7 @@ jaejae-chat/
 ├── test/                   서버 확인용 콘솔 클라이언트 · 시나리오 테스트
 └── docs/
     ├── proposal.pdf        제안서
-    ├── PROTOCOL.md         서버↔클라이언트 메시지 약속
+    ├── PROTOCOL.md         서버↔클라이언트 메시지 명세
+    ├── CLIENT_GUIDE.md     클라이언트 개발 지침 · 연동 체크리스트
     └── CREDITS.md          외부 자료 출처
 ```
