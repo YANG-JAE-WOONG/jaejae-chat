@@ -6,7 +6,9 @@ import jaejae.server.ChatServer;
 
 /**
  * 실험(10주차 남은 문제): 클라이언트 쪽 writeUTF 한도는 안 넘지만, 서버가 이름을 붙여 다시 보내면 넘는 길이를 보낸다.
- * 실행: java jaejae.test.LongMessageExperiment   (결과: 서버 전송 실패 → 받는 사람 모두 연결 끊김)
+ * 실행: java jaejae.test.LongMessageExperiment
+ * 10주차 결과: 서버 전송 실패 → 받는 사람 모두 연결 끊김 (logs/week10_long_message.log)
+ * 11주차 결과: 500자 제한으로 보낸 사람에게만 CHAT_FAIL, 아무도 끊기지 않음 (logs/week11_long_message.log)
  */
 public class LongMessageExperiment {
     static Socket login(int port, String name) throws IOException {
