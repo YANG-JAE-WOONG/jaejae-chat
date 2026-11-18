@@ -9,14 +9,9 @@ import java.net.Socket;
 import jaejae.common.Protocol;
 
 /**
- * 사용자 한 명을 맡는 스레드 (수업 예제의 UserService).
- *
- * run() 은 이 사용자가 보낸 메시지를 readUTF() 에서 기다렸다가 종류별로 처리하는 일만 한다.
- * 이 사용자에게 보내는 send() 는 다른 사용자의 스레드가 부를 때가 많다.
- * 그래서 한 사람의 출력 스트림에 여러 스레드가 동시에 쓸 수 있어서 send() 를 synchronized 로 막는다.
- *
- * 11주차: 방 관련 메시지(ROOM_CREATE, ROOM_JOIN, ROOM_LEAVE, ROOM_LIST)를 받으면 RoomManager 에 넘긴다.
- * 이 클래스는 무슨 요청인지 가려서 넘기기만 하고, 방 상태는 RoomManager 가 바꾼다.
+ * 사용자 한 명을 맡는 스레드 (수업 예제의 UserService 역할).
+ * run() 은 이 사용자의 메시지를 readUTF() 에서 기다렸다가 종류별로 RoomManager 에 넘긴다.
+ * send() 는 다른 사용자의 스레드도 부르기 때문에 synchronized 로 막는다.
  */
 public class ClientHandler extends Thread {
 
@@ -26,7 +21,7 @@ public class ClientHandler extends Thread {
     private DataOutputStream out;
     private String userName = "";
     private boolean loggedIn = false;
-    /** 소켓을 닫았는지. send() 를 부르는 스레드와 run() 스레드가 같이 보므로 volatile (7장) */
+    /** 소켓을 닫았는지. 여러 스레드가 같이 보므로 volatile */
     private volatile boolean closed = false;
     /** 지금 있는 방. RoomManager 의 synchronized 메서드 안에서만 읽고 바꾼다. */
     private Room room;
@@ -100,7 +95,6 @@ public class ClientHandler extends Thread {
             case Protocol.CHAT:
                 String text = valueOf(msg);
                 if (text.length() > Protocol.MAX_CHAT_LENGTH) {
-                    // 10주차 남은 문제: 긴 본문을 그대로 중계하면 서버가 보낼 메시지가 writeUTF 한도를 넘었다
                     send(Protocol.make(Protocol.CHAT_FAIL, "채팅은 " + Protocol.MAX_CHAT_LENGTH + "자까지 보낼 수 있습니다."));
                 } else if (!text.trim().isEmpty()) {
                     server.rooms().chat(this, text); // 같은 방 사람에게만 (보낸 사람 포함)
@@ -137,9 +131,8 @@ public class ClientHandler extends Thread {
     }
 
     /**
-     * 이 사용자에게 메시지 하나를 보낸다. 여러 스레드가 동시에 부를 수 있어서 synchronized.
-     * 보내다 실패하면 소켓만 닫는다. 그러면 이 사용자의 run() 이 readUTF 에서 예외로 깨어나 cleanup 을 한다.
-     * (여기서 바로 목록 정리와 퇴장 알림을 하면 다른 사람의 스레드가 보내는 도중에 또 보내기를 하게 된다.)
+     * 이 사용자에게 메시지 하나를 보낸다.
+     * 보내다 실패하면 소켓만 닫고, 정리는 이 사용자의 run() 이 readUTF 예외로 끝나면서 cleanup() 에서 한다.
      */
     synchronized void send(String msg) {
         if (closed) {
@@ -149,8 +142,7 @@ public class ClientHandler extends Thread {
             out.writeUTF(msg);
             out.flush();
         } catch (UTFDataFormatException e) {
-            // writeUTF 한도(65,535바이트)를 넘는 메시지. 연결 문제가 아니라서 이 메시지만 버리고 연결은 유지한다.
-            // UTFDataFormatException 은 IOException 의 하위 클래스라서 먼저 잡아야 따로 처리된다 (18장 예외 처리).
+            // writeUTF 한도(65,535바이트)를 넘은 경우. 연결 문제가 아니므로 이 메시지만 버린다.
             server.log(userName + " 에게 보낼 메시지가 너무 김, 이 메시지만 버림");
         } catch (IOException e) {
             server.log(userName + " 에게 전송 실패, 연결 닫음");
@@ -167,10 +159,7 @@ public class ClientHandler extends Thread {
         }
     }
 
-    /**
-     * 나가기, 강제 종료, 로그인 실패 모두 여기로 온다.
-     * logout() 이 명단과 방에서 빼고, 같은 방 사람에게 LEAVE, 모두에게 ROOM_LIST 를 보낸다 (실제로 빠졌을 때 한 번만).
-     */
+    /** 나가기, 강제 종료, 로그인 실패 모두 여기서 정리한다. */
     private void cleanup() {
         if (loggedIn) {
             server.rooms().logout(this);

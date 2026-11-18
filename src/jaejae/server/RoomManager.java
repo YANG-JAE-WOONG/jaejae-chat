@@ -5,18 +5,12 @@ import java.util.ArrayList;
 import jaejae.common.Protocol;
 
 /**
- * 접속자 명단과 방 목록을 같이 관리한다 (11주차, docs/PROTOCOL.md v0.2).
+ * 접속자 명단과 방 목록을 같이 관리한다.
+ * 밖에서 부르는 메서드는 모두 synchronized 라서 여러 스레드가 동시에 방을 바꿔도 한 번에 하나씩 처리된다.
  *
- * 밖에서 부르는 메서드는 모두 synchronized 다. 서버에 RoomManager 는 하나뿐이라서
- * 여러 사용자 스레드가 동시에 방을 만들거나 옮겨도 한 번에 한 명씩 처리된다.
- * (스레드 동기화는 부교재 명품 JAVA 13장 참고)
- *
- * 방 상태를 바꾸는 일과 그 결과를 알리는 전송(ROOM_JOINED, ENTER, LEAVE, ROOM_LIST)을 같은 락 안에서 한다.
- * 락 밖에서 보내면 두 사람이 거의 동시에 방을 만들 때 나중 목록(방 2개)이 먼저 도착하고
- * 먼저 만든 목록(방 1개)이 뒤에 도착해서, 받는 사람 화면에 방 하나가 빠진 목록이 남을 수 있다.
- *
- * 락 순서는 RoomManager -> ClientHandler.send() 한 방향뿐이다 (send 안에서는 RoomManager 를 부르지 않음).
- * 그래서 두 스레드가 서로 상대의 락을 기다리는 데드락은 생기지 않는다.
+ * 결과를 알리는 전송(ENTER, LEAVE, ROOM_LIST 등)도 락 안에서 한다. 락 밖에서 보내면
+ * 나중에 만든 방 목록이 먼저 도착하고 옛날 목록이 뒤에 도착해서 화면에 방이 빠질 수 있다.
+ * send() 안에서는 RoomManager 를 부르지 않으므로 락 순서가 한 방향이라 데드락이 생기지 않는다.
  */
 class RoomManager {
 
