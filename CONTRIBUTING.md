@@ -25,6 +25,19 @@
 - **출처 기록**: 외부 코드나 이미지를 참고하거나 사용하면 [docs/CREDITS.md](docs/CREDITS.md) 에 출처와 사용 범위를 적습니다.
   (인터넷 오픈소스를 그대로 가져온 것이 확인되면 F학점입니다. 수업 예제를 확장하는 것은 허용됩니다.)
 
+## 테스트 코드와 개발 문서 (제출본 제외)
+
+`test/` 와 `docs/CLIENT_GUIDE.md` 는 개발 중 확인용이라 제출 압축본에 넣지 않습니다 (`.gitattributes` export-ignore).
+`.classpath` 의 `test` 소스 폴더 줄은 압축본을 만들 때 `tools/weekly_report.py` 가 자동으로 지웁니다.
+클라이언트 개발 지침과 서버 연동 체크리스트는 [docs/CLIENT_GUIDE.md](docs/CLIENT_GUIDE.md) 에 있습니다.
+
+```bash
+javac -encoding UTF-8 -d bin $(find src test -name "*.java")
+java -cp bin jaejae.server.ChatServer 30000          # 서버
+java -cp bin jaejae.test.TestClient 재웅              # 콘솔 클라이언트 (여러 창에서)
+java -cp bin jaejae.test.ServerScenarioTest          # 서버 자동 테스트 (통과/실패 출력)
+```
+
 ## 주간 보고서
 
 교수님 공지(10주차)에 따라 **매주 각자** 보고서를 쓰고, 그 주까지의 프로젝트 압축본과 함께 제출합니다.
