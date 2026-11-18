@@ -3,10 +3,8 @@ package jaejae.server;
 import java.util.ArrayList;
 
 /**
- * 채팅방 하나 (11주차). 이름과 지금 들어와 있는 사람 목록만 가진다.
- *
- * 이 클래스에는 synchronized 가 없다. 방을 만들고 지우거나 사람을 넣고 빼는 일은 모두
- * RoomManager 의 synchronized 메서드 안에서만 일어나서, 한 번에 한 스레드만 이 객체를 쓰기 때문이다.
+ * 채팅방 하나. 이름과 지금 들어와 있는 사람 목록을 가진다.
+ * RoomManager 의 synchronized 메서드 안에서만 쓰기 때문에 여기에는 synchronized 를 붙이지 않았다.
  */
 class Room {
 
@@ -37,7 +35,7 @@ class Room {
         return members.size();
     }
 
-    /** 이 방 사람에게만 보낸다. except 가 있으면 그 사람은 빼고 보낸다. (10주차 broadcast 를 방 단위로 좁힌 것) */
+    /** 이 방 사람에게만 보낸다. except 가 있으면 그 사람은 빼고 보낸다. */
     void sendAll(String msg, ClientHandler except) {
         for (ClientHandler u : members) {
             if (u != except) {

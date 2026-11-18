@@ -7,19 +7,14 @@ import java.net.Socket;
 import jaejae.common.Protocol;
 
 /**
- * 채팅 서버. 수업 14장 예제 JavaChatServer 를 역할별로 나눈 것이다.
- *
- * ChatServer  : 서버 소켓을 열고 접속을 받는 스레드를 돌린다.
- * ClientHandler : 사용자 한 명당 스레드 하나 (예제의 UserService). 그 사용자의 메시지를 읽고 종류별로 처리한다.
- * RoomManager : 접속자 명단과 방 목록 (11주차). 방을 바꾸는 일은 모두 여기서 처리한다.
- * Room        : 방 하나. 이름과 들어와 있는 사람 목록 (11주차).
+ * 채팅 서버. 서버 소켓을 열고 접속을 받는 스레드를 돌린다.
+ * 접속한 사용자마다 ClientHandler 스레드를 하나씩 만들고, 접속자와 방은 RoomManager 가 관리한다.
  *
  * 실행: java jaejae.server.ChatServer [포트]   (기본 30000)
  */
 public class ChatServer {
 
     private int port;
-    /** 접속자 명단과 방 목록. 10주차에는 이 클래스가 접속자 목록만 가졌는데 방이 생기면서 RoomManager 로 옮겼다. */
     private RoomManager rooms = new RoomManager(this);
     private ServerSocket serverSocket;
 
@@ -35,7 +30,7 @@ public class ChatServer {
         new ChatServer(port).start();
     }
 
-    /** 서버 소켓을 열고 접속 받는 스레드를 시작한다. 실제로 열린 포트를 돌려준다 (0을 주면 빈 포트를 자동으로 고름). */
+    /** 서버 소켓을 열고 접속 받는 스레드를 시작한다. 실제로 열린 포트를 돌려준다. */
     public int start() throws IOException {
         serverSocket = new ServerSocket(port);
         Thread acceptThread = new Thread(new Runnable() {
