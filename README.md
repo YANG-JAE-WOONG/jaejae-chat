@@ -39,22 +39,19 @@ Client (Swing) ── 메시지 입력 · 이모티콘 · 투표 참여 · 대�
 | 패키지 | 내용 | 담당 |
 |---|---|---|
 | `jaejae.common` | `Protocol` — 메시지 종류 상수, 만들기·자르기 | 함께 |
-| `jaejae.server` | `ChatServer`(접속 받기 · 접속자 목록) · `ClientHandler`(사용자별 스레드) | 양재웅 |
+| `jaejae.server` | `ChatServer`(접속 받기) · `ClientHandler`(사용자별 스레드) · `RoomManager`(접속자 · 방 목록) · `Room`(방 하나) | 양재웅 |
 | `jaejae.client` | 로그인·채팅 화면, 수신 스레드 | 오재우 |
-| `test/jaejae.test` | `TestClient`(콘솔 클라이언트) · `ServerScenarioTest`(서버 자동 시나리오 테스트) | 양재웅 |
 
 메시지 형식은 [docs/PROTOCOL.md](docs/PROTOCOL.md) 에 있습니다. 서버와 클라이언트는 이 약속만 보고 각자 개발합니다.
-클라이언트 개발 지침과 서버 연동 체크리스트는 [docs/CLIENT_GUIDE.md](docs/CLIENT_GUIDE.md) 에 있습니다.
 
 ### 실행
 
 Eclipse 에서 `ChatServer` 를 실행(기본 포트 30000)한 뒤 클라이언트를 여러 개 실행합니다. 터미널에서는:
 
 ```bash
-javac -encoding UTF-8 -d bin $(find src test -name "*.java")
+javac -encoding UTF-8 -d bin $(find src -name "*.java")
 java -cp bin jaejae.server.ChatServer 30000          # 서버
-java -cp bin jaejae.test.TestClient 재웅              # 콘솔 클라이언트 (여러 창에서)
-java -cp bin jaejae.test.ServerScenarioTest          # 서버 자동 테스트 (통과/실패 출력)
+java -cp bin jaejae.client.ChatClient                # 클라이언트 (여러 개 실행)
 ```
 
 ## 개발 환경
@@ -84,10 +81,8 @@ Eclipse → **File › Import › Existing Projects into Workspace** 로 엽니�
 jaejae-chat/
 ├── README.md
 ├── src/                    소스 (jaejae.common · jaejae.server · jaejae.client)
-├── test/                   서버 확인용 콘솔 클라이언트 · 시나리오 테스트
 └── docs/
     ├── proposal.pdf        제안서
     ├── PROTOCOL.md         서버↔클라이언트 메시지 명세
-    ├── CLIENT_GUIDE.md     클라이언트 개발 지침 · 연동 체크리스트
     └── CREDITS.md          외부 자료 출처
 ```

@@ -512,9 +512,28 @@ def export_zip(repo: Path, ref: str, out: Path) -> list[str]:
     --worktree-attributes: 예전 커밋을 압축해도 지금의 제외 규칙을 적용한다."""
     git(repo, "archive", "--worktree-attributes", "--format=zip",
         f"--prefix={repo.resolve().name}/", "-o", str(out), ref)
+    import re
     import zipfile
     with zipfile.ZipFile(out) as z:
-        return [n for n in z.namelist() if not n.endswith("/")]
+        names = [n for n in z.namelist() if not n.endswith("/")]
+        prefix = f"{repo.resolve().name}/"
+        cp = prefix + ".classpath"
+        if cp not in names:
+            return names
+        entries = {n: z.read(n) for n in z.namelist()}
+    # export-ignore 로 뺀 소스 폴더(예: test)가 .classpath 에 남아 있으면 Eclipse 에서 빌드 오류가 나므로 그 줄을 지운다.
+    xml = entries[cp].decode("utf-8")
+
+    def keep(m: re.Match) -> bool:
+        return any(n.startswith(prefix + m.group(1) + "/") for n in names)
+
+    xml = re.sub(r'[ \t]*<classpathentry kind="src" path="([^"]+)"/>\n',
+                 lambda m: m.group(0) if keep(m) else "", xml)
+    entries[cp] = xml.encode("utf-8")
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for n, data in entries.items():
+            z.writestr(n, data)
+    return names
 
 
 # ── main ───────────────────────────────────────────────────────────────────
