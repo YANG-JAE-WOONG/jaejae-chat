@@ -14,7 +14,8 @@ import jaejae.server.ChatServer;
 
 /**
  * 완료 기준을 자동으로 돌려 보는 시나리오 테스트 (JUnit 없이 main 으로 실행).
- * [1]~[7] 10주차(로그인·채팅·퇴장), [8]~[14] 11주차(채팅방, docs/PROTOCOL.md v0.2).
+ * [1]~[7] 10주차(로그인·채팅·퇴장), [8]~[15] 11주차(채팅방, docs/PROTOCOL.md v0.2),
+ * [16]~[21] 12주차(참여자 목록·이모티콘·투표, v0.3).
  *
  * 실행: java jaejae.test.ServerScenarioTest
  * 빈 포트로 서버를 띄우고, 가짜 클라이언트 여러 개로 접속해 결과를 확인한다. 실패하면 종료 코드 1.
@@ -232,6 +233,8 @@ public class ServerScenarioTest {
         Thread.sleep(300);   // 앞 단계 접속들이 서버에서 정리될 시간
 
         roomScenarios(port);
+        Thread.sleep(300);
+        week12Scenarios(port);
 
         server.stop();
         System.out.println("\n== 결과: 통과 " + passed + " · 실패 " + failed + " ==");
@@ -240,12 +243,13 @@ public class ServerScenarioTest {
 
     /** 11주차 완료 기준 (채팅방) */
     private static void roomScenarios(int port) throws Exception {
-        System.out.println("\n[8] 로그인하면 로비에 자동 입장: LOGIN_OK → ROOM_JOINED|로비 → ROOM_LIST 순서");
+        System.out.println("\n[8] 로그인하면 로비에 자동 입장: LOGIN_OK → ROOM_JOINED|로비 → MEMBERS → ROOM_LIST 순서");
         Bot watcher = Bot.login("관찰자", port);   // 로비에 머물며 방 목록 변화를 지켜보는 사람
         List<String> first = watcher.drain(500);
         check("첫 메시지 LOGIN_OK", first.size() > 0 && first.get(0).equals("LOGIN_OK|관찰자"), String.valueOf(first));
         check("두 번째 ROOM_JOINED|로비", first.size() > 1 && first.get(1).equals("ROOM_JOINED|로비"), "");
-        check("세 번째 ROOM_LIST, 로비가 첫 칸", first.size() > 2 && first.get(2).startsWith("ROOM_LIST|로비:"), first.size() > 2 ? first.get(2) : "");
+        check("세 번째 MEMBERS|로비|관찰자 (v0.3)", first.size() > 2 && first.get(2).equals("MEMBERS|로비|관찰자"), first.size() > 2 ? first.get(2) : "");
+        check("네 번째 ROOM_LIST, 로비가 첫 칸", first.size() > 3 && first.get(3).startsWith("ROOM_LIST|로비:"), first.size() > 3 ? first.get(3) : "");
 
         System.out.println("\n[9] 방 2개 × 2명: 방 A 메시지가 방 B에 안 보임");
         Bot a1 = Bot.ready("가1", port);
@@ -387,6 +391,179 @@ public class ServerScenarioTest {
         for (Bot bot : List.of(watcher, a1, a2, b1, r)) {
             bot.close();
         }
+    }
+
+    /** 12주차 완료 기준 (참여자 목록, 이모티콘, 투표 미리 만들기) */
+    private static void week12Scenarios(int port) throws Exception {
+        System.out.println("\n[16] 입장·이동·나가기·강제 종료 때 그 방 참여자 목록(MEMBERS) 전송");
+        Bot p1 = Bot.ready("참1", port);
+        Bot p2 = Bot.ready("참2", port);
+        Bot p3 = Bot.ready("참3", port);
+        // 로그인 때 받은 로비 MEMBERS 가 남아 있으면 아래 waitFor 가 그걸 먼저 읽으므로 비우고 시작한다
+        p1.drain(300);
+        p2.drain(300);
+        p3.drain(300);
+        p1.send(Protocol.make(Protocol.ROOM_CREATE, "회의실"));
+        check("만든 사람에게 MEMBERS|회의실|참1", "MEMBERS|회의실|참1".equals(p1.waitFor(Protocol.MEMBERS)), "");
+        p2.drain(300);
+        p3.drain(300);
+        p2.send(Protocol.make(Protocol.ROOM_JOIN, "회의실"));
+        List<String> p2Got = p2.drain(500);
+        int joinedAt = p2Got.indexOf("ROOM_JOINED|회의실");
+        int membersAt = p2Got.indexOf("MEMBERS|회의실|참1|참2");
+        check("들어간 사람은 ROOM_JOINED 다음에 새 방 참여자 목록", joinedAt >= 0 && membersAt > joinedAt, String.valueOf(p2Got));
+        check("먼저 있던 사람도 같은 목록 받음", "MEMBERS|회의실|참1|참2".equals(p1.waitFor(Protocol.MEMBERS)), "");
+        String lobbyMembers = p3.waitFor(Protocol.MEMBERS);
+        check("로비에 남은 사람은 로비 목록 갱신 (참2 빠짐)",
+                lobbyMembers != null && lobbyMembers.startsWith("MEMBERS|로비|") && !lobbyMembers.contains("참2"), String.valueOf(lobbyMembers));
+        p3.send(Protocol.make(Protocol.ROOM_JOIN, "회의실"));
+        p3.waitFor(Protocol.ROOM_JOINED);
+        check("세 번째 입장 → 3명 목록", "MEMBERS|회의실|참1|참2|참3".equals(p1.waitFor(Protocol.MEMBERS)), "");
+        p2.drain(300);
+        p2.send(Protocol.ROOM_LEAVE);
+        check("나간 사람 빼고 목록 갱신", "MEMBERS|회의실|참1|참3".equals(p1.waitFor(Protocol.MEMBERS)), "");
+        p3.drain(300);
+        p3.close();   // 방 안에서 강제 종료
+        check("강제 종료해도 목록 갱신", "MEMBERS|회의실|참1".equals(p1.waitFor(Protocol.MEMBERS)), "");
+        check("다른 방(로비)의 참2는 회의실 목록 안 받음", !p2.drain(500).toString().contains("MEMBERS|회의실"), "");
+
+        System.out.println("\n[17] 이모티콘은 같은 방에만, 목록에 없는 이름은 거부");
+        p2.send(Protocol.make(Protocol.ROOM_JOIN, "회의실"));
+        p2.waitFor(Protocol.ROOM_JOINED);
+        Bot other = Bot.ready("딴방", port);
+        other.send(Protocol.make(Protocol.ROOM_CREATE, "딴방"));
+        other.waitFor(Protocol.ROOM_JOINED);
+        p1.drain(300);
+        p2.drain(300);
+        other.drain(300);
+        p1.send(Protocol.make(Protocol.EMOJI, "smile"));
+        check("보낸 사람도 받음", "EMOJI|참1|smile".equals(p1.waitFor(Protocol.EMOJI)), "");
+        check("같은 방 참2 받음", "EMOJI|참1|smile".equals(p2.waitFor(Protocol.EMOJI)), "");
+        check("다른 방은 못 받음", !other.drain(500).toString().contains("EMOJI"), "");
+        p1.send(Protocol.make(Protocol.EMOJI, "nothing"));
+        check("없는 이모티콘 → CHAT_FAIL", "CHAT_FAIL|없는 이모티콘입니다.".equals(p1.waitFor(Protocol.CHAT_FAIL)), "");
+        p1.send(Protocol.EMOJI);
+        check("이름 없이 EMOJI → CHAT_FAIL", "CHAT_FAIL|없는 이모티콘입니다.".equals(p1.waitFor(Protocol.CHAT_FAIL)), "");
+        check("거부된 이모티콘은 같은 방에 안 감", !p2.drain(500).toString().contains("EMOJI"), "");
+
+        System.out.println("\n[18] 투표: 만들기, 1인 1표, 집계 전송, 만든 사람만 종료");
+        p1.send("VOTE_CREATE|점심 뭐 먹지?|짜장|짬뽕|볶음밥");
+        String v = "VOTE|OPEN|참1|점심 뭐 먹지?|짜장:0|짬뽕:0|볶음밥:0";
+        check("만든 사람에게 투표 상태", v.equals(p1.waitFor(Protocol.VOTE)), "");
+        check("같은 방 참2에게 투표 상태", v.equals(p2.waitFor(Protocol.VOTE)), "");
+        check("다른 방에는 안 감", !other.drain(500).toString().contains("VOTE"), "");
+        p2.send(Protocol.make(Protocol.VOTE_CAST, "2"));
+        v = "VOTE|OPEN|참1|점심 뭐 먹지?|짜장:0|짬뽕:1|볶음밥:0";
+        check("참2 투표 → 방 모두에게 집계", v.equals(p1.waitFor(Protocol.VOTE)) && v.equals(p2.waitFor(Protocol.VOTE)), "");
+        p2.send(Protocol.make(Protocol.VOTE_CAST, "1"));
+        check("두 번 투표 → 거부", "VOTE_FAIL|이미 투표했습니다.".equals(p2.waitFor(Protocol.VOTE_FAIL)), "");
+        p2.send(Protocol.VOTE_END);
+        check("만든 사람이 아닌 사람이 종료 → 거부", "VOTE_FAIL|투표를 만든 사람만 끝낼 수 있습니다.".equals(p2.waitFor(Protocol.VOTE_FAIL)), "");
+        p1.send("VOTE_CREATE|또 만들기|a|b");
+        check("진행 중에 새 투표 → 거부", "VOTE_FAIL|이미 진행 중인 투표가 있습니다.".equals(p1.waitFor(Protocol.VOTE_FAIL)), "");
+        String[][] bad = {
+                {"VOTE_CAST|0", "VOTE_FAIL|없는 선택지입니다.", "0번"},
+                {"VOTE_CAST|4", "VOTE_FAIL|없는 선택지입니다.", "범위 밖 4번"},
+                {"VOTE_CAST|하나", "VOTE_FAIL|없는 선택지입니다.", "숫자가 아님"},
+                {"VOTE_CAST", "VOTE_FAIL|없는 선택지입니다.", "번호 없음"},
+        };
+        for (String[] c : bad) {
+            p1.send(c[0]);
+            String got = p1.waitFor(Protocol.VOTE_FAIL);
+            check(c[2] + " → 거부", c[1].equals(got), String.valueOf(got));
+        }
+        p1.drain(300);
+        p2.drain(300);
+        p1.send(Protocol.VOTE_END);
+        v = "VOTE|CLOSED|참1|점심 뭐 먹지?|짜장:0|짬뽕:1|볶음밥:0";
+        check("만든 사람이 종료 → 방 모두에게 최종 결과", v.equals(p1.waitFor(Protocol.VOTE)) && v.equals(p2.waitFor(Protocol.VOTE)), "");
+        p1.send(Protocol.make(Protocol.VOTE_CAST, "1"));
+        check("끝난 투표에 투표 → 거부", "VOTE_FAIL|진행 중인 투표가 없습니다.".equals(p1.waitFor(Protocol.VOTE_FAIL)), "");
+        p1.send(Protocol.VOTE_END);
+        check("끝난 투표 다시 종료 → 거부", "VOTE_FAIL|진행 중인 투표가 없습니다.".equals(p1.waitFor(Protocol.VOTE_FAIL)), "");
+        p2.send("VOTE_CREATE|두 번째 투표|예|아니오");
+        check("끝난 뒤에는 다른 사람이 새 투표 가능", "VOTE|OPEN|참2|두 번째 투표|예:0|아니오:0".equals(p1.waitFor(Protocol.VOTE)), "");
+
+        System.out.println("\n[19] 투표 만들기 거부 (질문 · 선택지 개수 · 선택지 규칙 · 중복)");
+        String[][] createBad = {
+                {"VOTE_CREATE|질문|하나", "VOTE_FAIL|선택지는 2~5개로 입력하세요.", "선택지 1개"},
+                {"VOTE_CREATE|질문|1|2|3|4|5|6", "VOTE_FAIL|선택지는 2~5개로 입력하세요.", "선택지 6개"},
+                {"VOTE_CREATE|   |a|b", "VOTE_FAIL|질문은 1~50자로 입력하세요.", "공백뿐인 질문"},
+                {"VOTE_CREATE|" + "가".repeat(51) + "|a|b", "VOTE_FAIL|질문은 1~50자로 입력하세요.", "51자 질문"},
+                {"VOTE_CREATE", "VOTE_FAIL|질문은 1~50자로 입력하세요.", "질문 없음"},
+                {"VOTE_CREATE|질문|a:b|c", "VOTE_FAIL|선택지는 1~20자, ':' 없이 입력하세요.", "':' 가 든 선택지"},
+                {"VOTE_CREATE|질문|a||c", "VOTE_FAIL|선택지는 1~20자, ':' 없이 입력하세요.", "빈 선택지"},
+                {"VOTE_CREATE|질문|" + "가".repeat(21) + "|b", "VOTE_FAIL|선택지는 1~20자, ':' 없이 입력하세요.", "21자 선택지"},
+                {"VOTE_CREATE|질문|같음| 같음 ", "VOTE_FAIL|같은 선택지가 두 번 있습니다.", "같은 선택지 (공백 무시)"},
+        };
+        for (String[] c : createBad) {
+            other.send(c[0]);
+            String got = other.waitFor(Protocol.VOTE_FAIL);
+            check(c[2] + " → 거부", c[1].equals(got), String.valueOf(got));
+        }
+        other.send(Protocol.make(Protocol.VOTE_CAST, "1"));
+        check("투표 없는 방에서 투표 → 거부", "VOTE_FAIL|진행 중인 투표가 없습니다.".equals(other.waitFor(Protocol.VOTE_FAIL)), "");
+
+        System.out.println("\n[20] 방마다 투표가 따로: 회의실 투표 중에도 딴방은 자기 투표 가능");
+        other.send("VOTE_CREATE|딴방 투표|O|X");
+        check("딴방 투표 시작", "VOTE|OPEN|딴방|딴방 투표|O:0|X:0".equals(other.waitFor(Protocol.VOTE)), "");
+        other.send(Protocol.make(Protocol.VOTE_CAST, "1"));
+        check("딴방 투표 집계", "VOTE|OPEN|딴방|딴방 투표|O:1|X:0".equals(other.waitFor(Protocol.VOTE)), "");
+        p1.send(Protocol.make(Protocol.VOTE_CAST, "1"));
+        String mine = p1.waitFor(Protocol.VOTE);
+        check("회의실 투표는 회의실 것만 바뀜", "VOTE|OPEN|참2|두 번째 투표|예:1|아니오:0".equals(mine), String.valueOf(mine));
+        check("딴방은 회의실 집계를 못 받음", !other.drain(500).toString().contains("두 번째 투표"), "");
+
+        System.out.println("\n[21] 동시성: 10명이 동시에 투표해도 집계가 정확히 10표, 모두가 같은 최종 집계를 받음");
+        List<Bot> voters = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            Bot bot = Bot.ready("투표" + i, port);
+            bot.send(Protocol.make(Protocol.ROOM_JOIN, "딴방"));
+            bot.waitFor(Protocol.ROOM_JOINED);
+            voters.add(bot);
+        }
+        other.drain(500);
+        for (Bot bot : voters) {
+            bot.drain(200);
+        }
+        runTogether(voters, (bot, i) -> bot.send(Protocol.make(Protocol.VOTE_CAST, i % 2 == 0 ? "1" : "2")));
+        String last = lastOf(other.drain(800), Protocol.VOTE);
+        String expect = "VOTE|OPEN|딴방|딴방 투표|O:6|X:5";   // 딴방 1표 + 짝수 5명 O, 홀수 5명 X
+        check("만든 사람이 마지막에 받은 집계 = O:6 X:5", expect.equals(last), String.valueOf(last));
+        int same = 0;
+        for (Bot bot : voters) {
+            if (expect.equals(lastOf(bot.drain(300), Protocol.VOTE))) {
+                same++;
+            }
+        }
+        check("10명 모두 마지막 집계가 같음", same == 10, same + "명");
+        runTogether(voters, (bot, i) -> bot.send(Protocol.make(Protocol.VOTE_CAST, "1")));
+        int refused = 0;
+        for (Bot bot : voters) {
+            if ("VOTE_FAIL|이미 투표했습니다.".equals(bot.waitFor(Protocol.VOTE_FAIL))) {
+                refused++;
+            }
+        }
+        check("10명이 동시에 다시 투표 → 10명 모두 거부", refused == 10, refused + "명");
+        check("다시 투표한 뒤에도 집계 그대로", !other.drain(500).toString().contains("VOTE|"), "");
+
+        for (Bot bot : voters) {
+            bot.close();
+        }
+        for (Bot bot : List.of(p1, p2, other)) {
+            bot.close();
+        }
+    }
+
+    /** 받은 메시지 중 type 종류의 마지막 것 (없으면 null) */
+    private static String lastOf(List<String> got, String type) {
+        String last = null;
+        for (String m : got) {
+            if (Protocol.typeOf(m).equals(type)) {
+                last = m;
+            }
+        }
+        return last;
     }
 
     interface BotAction {
