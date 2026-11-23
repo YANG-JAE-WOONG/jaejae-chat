@@ -20,6 +20,15 @@ public class Protocol {
     public static final int MAX_CHAT_LENGTH = 500;
     /** 로그인하면 자동으로 들어가는 방. 지워지지 않고 방 목록에서 항상 첫 번째 */
     public static final String LOBBY = "로비";
+    /**
+     * 이모티콘 이름 목록. 이미지는 보내지 않고 이름만 보내며, 각 클라이언트가 이름에 맞는 이미지를 띄운다.
+     * 목록에 없는 이름은 서버가 거부한다.
+     */
+    public static final String[] EMOJIS = {"smile", "laugh", "love", "sad", "angry", "surprise", "good", "sleep"};
+    public static final int MAX_VOTE_QUESTION_LENGTH = 50;
+    public static final int MAX_VOTE_OPTION_LENGTH = 20;
+    public static final int MIN_VOTE_OPTIONS = 2;
+    public static final int MAX_VOTE_OPTIONS = 5;
 
     // 클라이언트 -> 서버
     public static final String LOGIN = "LOGIN";             // LOGIN|닉네임
@@ -29,6 +38,10 @@ public class Protocol {
     public static final String ROOM_JOIN = "ROOM_JOIN";     // ROOM_JOIN|방이름
     public static final String ROOM_LEAVE = "ROOM_LEAVE";   // ROOM_LEAVE (로비로 돌아감)
     // ROOM_LIST: 클라이언트가 보낼 때는 "ROOM_LIST" 만, 서버가 보낼 때는 아래 형식
+    // EMOJI: 클라이언트가 보낼 때는 EMOJI|이모티콘이름, 서버가 보낼 때는 EMOJI|보낸사람|이모티콘이름
+    public static final String VOTE_CREATE = "VOTE_CREATE"; // VOTE_CREATE|질문|선택지1|선택지2 ... (2~5개)
+    public static final String VOTE_CAST = "VOTE_CAST";     // VOTE_CAST|선택지번호 (1부터)
+    public static final String VOTE_END = "VOTE_END";       // VOTE_END (만든 사람만)
 
     // 서버 -> 클라이언트
     public static final String LOGIN_OK = "LOGIN_OK";       // LOGIN_OK|닉네임
@@ -41,6 +54,14 @@ public class Protocol {
     public static final String ROOM_LIST = "ROOM_LIST";     // ROOM_LIST|이름:인원|이름:인원 (로비가 첫 번째)
     public static final String ROOM_JOINED = "ROOM_JOINED"; // ROOM_JOINED|방이름 (내 방이 바뀜)
     public static final String ROOM_FAIL = "ROOM_FAIL";     // ROOM_FAIL|이유
+    public static final String EMOJI = "EMOJI";             // EMOJI|보낸사람|이모티콘이름
+    public static final String MEMBERS = "MEMBERS";         // MEMBERS|방이름|닉네임|닉네임 (들어온 순서)
+    public static final String VOTE = "VOTE";               // VOTE|상태|만든사람|질문|선택지:표수|선택지:표수
+    public static final String VOTE_FAIL = "VOTE_FAIL";     // VOTE_FAIL|이유
+
+    /** VOTE 메시지의 상태 칸 */
+    public static final String VOTE_OPEN = "OPEN";
+    public static final String VOTE_CLOSED = "CLOSED";
 
     /** ROOM_LIST 한 칸 안에서 방 이름과 인원을 나누는 문자 */
     public static final String ROOM_COUNT_SEP = ":";
@@ -91,5 +112,33 @@ public class Protocol {
         String s = name.trim();
         return !s.isEmpty() && s.length() <= MAX_ROOM_NAME_LENGTH
                 && !name.contains(SEP) && !name.contains(ROOM_COUNT_SEP);
+    }
+
+    /** 목록(EMOJIS)에 있는 이모티콘 이름인지 */
+    public static boolean isValidEmoji(String name) {
+        for (String e : EMOJIS) {
+            if (e.equals(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 투표 질문 규칙: 앞뒤 공백을 뺀 길이가 1~50자. ('|' 는 메시지를 자를 때 이미 나뉘므로 들어올 수 없다) */
+    public static boolean isValidVoteQuestion(String text) {
+        if (text == null) {
+            return false;
+        }
+        String s = text.trim();
+        return !s.isEmpty() && s.length() <= MAX_VOTE_QUESTION_LENGTH;
+    }
+
+    /** 투표 선택지 규칙: 앞뒤 공백을 뺀 길이가 1~20자, ':' 없음 (VOTE 메시지에서 선택지와 표 수를 ':' 로 나누기 때문) */
+    public static boolean isValidVoteOption(String text) {
+        if (text == null) {
+            return false;
+        }
+        String s = text.trim();
+        return !s.isEmpty() && s.length() <= MAX_VOTE_OPTION_LENGTH && !text.contains(ROOM_COUNT_SEP);
     }
 }
