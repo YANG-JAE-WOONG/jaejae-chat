@@ -45,6 +45,11 @@ public class Protocol {
     /** ROOM_LIST 한 칸 안에서 방 이름과 인원을 나누는 문자 */
     public static final String ROOM_COUNT_SEP = ":";
 
+    /** 값이 없는 메시지를 만든다. 예) make("ROOM_LIST") -> "ROOM_LIST" */
+    public static String make(String type) {
+        return type;
+    }
+
     /** 종류와 값 하나로 메시지를 만든다. 예) make("LOGIN", "재웅") -> "LOGIN|재웅" */
     public static String make(String type, String value) {
         return type + SEP + value;
