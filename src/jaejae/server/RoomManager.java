@@ -5,7 +5,7 @@ import java.util.ArrayList;
 import jaejae.common.Protocol;
 
 /**
- * 접속자 명단과 방 목록을 같이 관리한다.
+ * 접속자 명단과 방 목록을 같이 관리한다. 방 안의 참여자 목록과 투표도 여기서 바꾼다.
  * 밖에서 부르는 메서드는 모두 synchronized 라서 여러 스레드가 동시에 방을 바꿔도 한 번에 하나씩 처리된다.
  *
  * 결과를 알리는 전송(ENTER, LEAVE, ROOM_LIST 등)도 락 안에서 한다. 락 밖에서 보내면
@@ -28,7 +28,7 @@ class RoomManager {
 
     /**
      * 닉네임 중복 검사, 명단 추가, 로비 입장을 한 번에 한다.
-     * 성공하면 이 사용자는 LOGIN_OK, ROOM_JOINED|로비, ROOM_LIST, INFO 순서로 받는다.
+     * 성공하면 이 사용자는 LOGIN_OK, ROOM_JOINED|로비, MEMBERS, ROOM_LIST, INFO 순서로 받는다.
      */
     synchronized boolean login(ClientHandler user) {
         for (ClientHandler u : users) {
@@ -112,6 +112,99 @@ class RoomManager {
         sendRoomListToAll();
     }
 
+    /** 지금 있는 방 사람에게만(나 포함) 이모티콘 이름을 보낸다. 이름 검사는 ClientHandler 가 먼저 한다. */
+    synchronized void emoji(ClientHandler user, String emojiName) {
+        Room room = user.getRoom();
+        if (room != null) {
+            server.log("[" + room.getName() + "] " + user.getUserName() + " 이모티콘 " + emojiName);
+            room.sendAll(Protocol.make(Protocol.EMOJI, user.getUserName(), emojiName), null);
+        }
+    }
+
+    /**
+     * 지금 방에 투표를 만든다. p 는 VOTE_CREATE 메시지를 '|' 로 모두 자른 것이다.
+     * p[0] = VOTE_CREATE, p[1] = 질문, p[2] 부터 선택지.
+     * 방에 진행 중인 투표가 있으면 거부하고, 끝난 투표는 새 투표로 바꾼다.
+     */
+    synchronized void createVote(ClientHandler user, String[] p) {
+        Room room = user.getRoom();
+        Vote old = room.getVote();
+        if (old != null && old.isOpen()) {
+            voteFail(user, "이미 진행 중인 투표가 있습니다.");
+            return;
+        }
+        if (p.length < 2 || !Protocol.isValidVoteQuestion(p[1])) {
+            voteFail(user, "질문은 1~" + Protocol.MAX_VOTE_QUESTION_LENGTH + "자로 입력하세요.");
+            return;
+        }
+        int optionCount = p.length - 2;
+        if (optionCount < Protocol.MIN_VOTE_OPTIONS || optionCount > Protocol.MAX_VOTE_OPTIONS) {
+            voteFail(user, "선택지는 " + Protocol.MIN_VOTE_OPTIONS + "~" + Protocol.MAX_VOTE_OPTIONS + "개로 입력하세요.");
+            return;
+        }
+        ArrayList<String> options = new ArrayList<>();
+        for (int i = 2; i < p.length; i++) {
+            if (!Protocol.isValidVoteOption(p[i])) {
+                voteFail(user, "선택지는 1~" + Protocol.MAX_VOTE_OPTION_LENGTH + "자, ':' 없이 입력하세요.");
+                return;
+            }
+            String option = p[i].trim();
+            if (options.contains(option)) {
+                voteFail(user, "같은 선택지가 두 번 있습니다.");
+                return;
+            }
+            options.add(option);
+        }
+        Vote vote = new Vote(user.getUserName(), p[1].trim(), options);
+        room.setVote(vote);
+        server.log("[" + room.getName() + "] 투표 시작: " + p[1].trim() + " (" + user.getUserName() + ")");
+        room.sendAll(vote.stateMessage(), null);
+    }
+
+    /** 지금 방의 투표에 한 표를 넣고, 바뀐 집계를 방 사람 모두에게 보낸다. numberText 는 1부터 세는 선택지 번호. */
+    synchronized void castVote(ClientHandler user, String numberText) {
+        Room room = user.getRoom();
+        Vote vote = room.getVote();
+        if (vote == null || !vote.isOpen()) {
+            voteFail(user, "진행 중인 투표가 없습니다.");
+            return;
+        }
+        if (vote.hasVoted(user.getUserName())) {
+            voteFail(user, "이미 투표했습니다.");
+            return;
+        }
+        int number = 0;
+        try {
+            number = Integer.parseInt(numberText.trim());
+        } catch (NumberFormatException e) {
+            number = 0;   // 숫자가 아니면 아래에서 없는 선택지로 거부
+        }
+        if (number < 1 || number > vote.optionCount()) {
+            voteFail(user, "없는 선택지입니다.");
+            return;
+        }
+        vote.cast(user.getUserName(), number - 1);
+        server.log("[" + room.getName() + "] " + user.getUserName() + " 투표 " + number + "번");
+        room.sendAll(vote.stateMessage(), null);
+    }
+
+    /** 투표를 끝낸다. 만든 사람만 끝낼 수 있고, 끝나면 최종 결과(CLOSED)를 방 사람 모두에게 보낸다. */
+    synchronized void endVote(ClientHandler user) {
+        Room room = user.getRoom();
+        Vote vote = room.getVote();
+        if (vote == null || !vote.isOpen()) {
+            voteFail(user, "진행 중인 투표가 없습니다.");
+            return;
+        }
+        if (!vote.getCreator().equals(user.getUserName())) {
+            voteFail(user, "투표를 만든 사람만 끝낼 수 있습니다.");
+            return;
+        }
+        vote.close();
+        server.log("[" + room.getName() + "] 투표 종료: " + vote.stateMessage());
+        room.sendAll(vote.stateMessage(), null);
+    }
+
     /** 요청한 사람에게만 지금 방 목록을 보낸다. */
     synchronized void sendRoomList(ClientHandler user) {
         user.send(roomListMessage());
@@ -134,15 +227,22 @@ class RoomManager {
         return null;
     }
 
-    /** 방에 넣고, 그 방에 먼저 있던 사람에게 ENTER, 나에게 ROOM_JOINED 를 보낸다. */
+    /**
+     * 방에 넣고, 그 방에 먼저 있던 사람에게 ENTER, 나에게 ROOM_JOINED 를 보낸 뒤
+     * 나를 포함한 방 사람 모두에게 새 참여자 목록(MEMBERS)을 보낸다.
+     */
     private void enter(ClientHandler user, Room room) {
         room.sendAll(Protocol.make(Protocol.ENTER, user.getUserName()), null);
         room.add(user);
         user.setRoom(room);
         user.send(Protocol.make(Protocol.ROOM_JOINED, room.getName()));
+        room.sendAll(room.membersMessage(), null);
     }
 
-    /** 지금 방에서 빼고 남은 사람에게 LEAVE 를 보낸다. 내가 마지막이었으면 방을 지운다 (로비는 안 지움). */
+    /**
+     * 지금 방에서 빼고 남은 사람에게 LEAVE 와 새 참여자 목록을 보낸다.
+     * 내가 마지막이었으면 방을 지운다 (로비는 안 지움). 방의 투표도 방과 같이 없어진다.
+     */
     private void leaveCurrent(ClientHandler user) {
         Room room = user.getRoom();
         if (room == null) {
@@ -154,6 +254,8 @@ class RoomManager {
         if (room != lobby && room.isEmpty()) {
             rooms.remove(room);
             server.log("방 삭제: " + room.getName() + " (빈 방)");
+        } else {
+            room.sendAll(room.membersMessage(), null);
         }
     }
 
@@ -175,5 +277,9 @@ class RoomManager {
 
     private void fail(ClientHandler user, String reason) {
         user.send(Protocol.make(Protocol.ROOM_FAIL, reason));
+    }
+
+    private void voteFail(ClientHandler user, String reason) {
+        user.send(Protocol.make(Protocol.VOTE_FAIL, reason));
     }
 }

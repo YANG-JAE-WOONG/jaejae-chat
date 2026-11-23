@@ -112,6 +112,24 @@ public class ClientHandler extends Thread {
             case Protocol.ROOM_LIST:
                 server.rooms().sendRoomList(this);
                 return true;
+            case Protocol.EMOJI:
+                String emojiName = valueOf(msg).trim();
+                if (Protocol.isValidEmoji(emojiName)) {
+                    server.rooms().emoji(this, emojiName);
+                } else {
+                    send(Protocol.make(Protocol.CHAT_FAIL, "없는 이모티콘입니다."));
+                }
+                return true;
+            case Protocol.VOTE_CREATE:
+                // 질문과 선택지가 모두 따로 칸이므로 칸 수를 정하지 않고 '|' 마다 자른다
+                server.rooms().createVote(this, Protocol.parse(msg, 0));
+                return true;
+            case Protocol.VOTE_CAST:
+                server.rooms().castVote(this, valueOf(msg));
+                return true;
+            case Protocol.VOTE_END:
+                server.rooms().endVote(this);
+                return true;
             case Protocol.EXIT:
                 server.log(userName + " 나가기 요청");
                 return false;
