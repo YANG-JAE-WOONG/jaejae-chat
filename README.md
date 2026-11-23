@@ -39,8 +39,8 @@ Client (Swing) ── 메시지 입력 · 이모티콘 · 투표 참여 · 대�
 | 패키지 | 내용 | 담당 |
 |---|---|---|
 | `jaejae.common` | `Protocol` — 메시지 종류 상수, 만들기·자르기 | 함께 |
-| `jaejae.server` | `ChatServer`(접속 받기) · `ClientHandler`(사용자별 스레드) · `RoomManager`(접속자 · 방 목록) · `Room`(방 하나) | 양재웅 |
-| `jaejae.client` | 로그인·채팅 화면, 수신 스레드 | 오재우 |
+| `jaejae.server` | `ChatServer`(접속 받기) · `ClientHandler`(사용자별 스레드) · `RoomManager`(접속자 · 방 목록 · 투표 처리) · `Room`(방 하나, 참여자) · `Vote`(방의 투표) | 양재웅 |
+| `jaejae.client` | 로그인·채팅·방 화면, 수신 스레드 | 오재우 |
 
 메시지 형식은 [docs/PROTOCOL.md](docs/PROTOCOL.md) 에 있습니다. 서버와 클라이언트는 이 약속만 보고 각자 개발합니다.
 
