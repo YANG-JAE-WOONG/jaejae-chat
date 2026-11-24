@@ -2,6 +2,7 @@ package jaejae.client;
 
 import java.awt.BorderLayout;
 import java.awt.GridLayout;
+import java.awt.Dimension;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.WindowAdapter;
@@ -11,6 +12,7 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.time.LocalDateTime;
 
 import javax.swing.JButton;
 import javax.swing.DefaultListModel;
@@ -20,7 +22,12 @@ import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
-import javax.swing.JTextArea;
+import javax.swing.JTextPane;
+import javax.swing.ImageIcon;
+import javax.swing.text.BadLocationException;
+import javax.swing.text.AttributeSet;
+import javax.swing.text.SimpleAttributeSet;
+import javax.swing.text.StyleConstants;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
@@ -28,8 +35,8 @@ import javax.swing.border.EmptyBorder;
 import jaejae.common.Protocol;
 
 /**
- * 11주차 클라이언트: 로그인 → 로비 → 방 이동과 채팅 → EXIT와 자원 정리.
- * 기존 로그인 화면과 수신 Thread 구조를 유지하고 팀 서버의 Protocol v0.2를 사용한다.
+ * 12주차 클라이언트: 방별 채팅·이모티콘·참여자 목록과 현재 방 대화 저장.
+ * 수신 Thread는 메시지와 로컬 수신 시각을 EDT에 전달한다.
  */
 public class ChatClient extends JFrame implements ActionListener {
     private static final long serialVersionUID = 1L;
@@ -39,7 +46,13 @@ public class ChatClient extends JFrame implements ActionListener {
     private final JTextField portField = new JTextField(String.valueOf(Protocol.DEFAULT_PORT));
     private final JButton connectButton = new JButton("접속");
     private final JLabel loginStatus = new JLabel("닉네임과 서버 주소를 입력하세요.");
-    private final JTextArea chatArea = new JTextArea();
+    private final JTextPane chatArea = new JTextPane();
+    private final EmojiImages emojiImages = new EmojiImages();
+    private final JButton[] emojiButtons = new JButton[Protocol.EMOJIS.length];
+    private final DefaultListModel<String> memberModel = new DefaultListModel<>();
+    private final JList<String> memberList = new JList<>(memberModel);
+    private final JButton saveButton = new JButton("현재 방 대화 저장");
+    private final ConversationLog conversation = new ConversationLog();
     private final JTextField messageField = new JTextField();
     private final JButton sendButton = new JButton("전송");
     private final JButton exitButton = new JButton("접속 종료");
@@ -49,8 +62,8 @@ public class ChatClient extends JFrame implements ActionListener {
     private final JList<RoomItem> roomList = new JList<>(roomModel);
     private final JTextField roomNameField = new JTextField();
     private final JButton createRoomButton = new JButton("방 만들기");
-    private final JButton joinRoomButton = new JButton("선택한 방 입장");
-    private final JButton leaveRoomButton = new JButton("방 나가기 (로비)");
+    private final JButton joinRoomButton = new JButton("선택 방 입장");
+    private final JButton leaveRoomButton = new JButton("로비로 나가기");
     private final JButton refreshRoomsButton = new JButton("목록 새로고침");
 
     // 화면과 아래 연결 상태는 EDT에서만 변경한다.
@@ -80,7 +93,8 @@ public class ChatClient extends JFrame implements ActionListener {
 
     public ChatClient() {
         setTitle("재재 채팅 - 로그인");
-        setSize(760, 480);
+        setSize(960, 640);
+        setMinimumSize(new Dimension(840, 560));
         setLocationByPlatform(true);
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
@@ -102,12 +116,20 @@ public class ChatClient extends JFrame implements ActionListener {
         joinRoomButton.addActionListener(this);
         leaveRoomButton.addActionListener(this);
         refreshRoomsButton.addActionListener(this);
+        saveButton.addActionListener(e -> {
+            if (canUseRoom()) conversation.save(this);
+        });
+        for (int i = 0; i < Protocol.EMOJIS.length; i++) {
+            String name = Protocol.EMOJIS[i];
+            JButton button = new JButton(name, emojiImages.get(name));
+            button.setToolTipText("이모티콘 보내기: " + name);
+            button.addActionListener(e -> sendEmoji(name));
+            emojiButtons[i] = button;
+        }
         roomList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         roomList.setFixedCellWidth(220);
         roomList.addListSelectionListener(e -> updateControls());
         chatArea.setEditable(false);
-        chatArea.setLineWrap(true);
-        chatArea.setWrapStyleWord(true);
         showLoginPanel();
     }
 
@@ -136,7 +158,10 @@ public class ChatClient extends JFrame implements ActionListener {
         panel.setBorder(new EmptyBorder(10, 10, 10, 10));
         JPanel top = new JPanel(new BorderLayout());
         top.add(new JLabel("닉네임: " + nickname), BorderLayout.CENTER);
-        top.add(exitButton, BorderLayout.EAST);
+        JPanel topActions = new JPanel();
+        topActions.add(saveButton);
+        topActions.add(exitButton);
+        top.add(topActions, BorderLayout.EAST);
         top.add(roomLabel, BorderLayout.SOUTH);
         JPanel bottom = new JPanel(new BorderLayout(8, 0));
         bottom.add(messageField, BorderLayout.CENTER);
@@ -146,7 +171,7 @@ public class ChatClient extends JFrame implements ActionListener {
         JPanel rooms = new JPanel(new BorderLayout(4, 4));
         rooms.add(new JLabel("채팅방 / 인원"), BorderLayout.NORTH);
         rooms.add(new JScrollPane(roomList), BorderLayout.CENTER);
-        JPanel roomActions = new JPanel(new GridLayout(6, 1, 4, 4));
+        JPanel roomActions = new JPanel(new GridLayout(3, 2, 4, 4));
         roomActions.add(new JLabel("새 방 이름"));
         roomActions.add(roomNameField);
         roomActions.add(createRoomButton);
@@ -154,12 +179,22 @@ public class ChatClient extends JFrame implements ActionListener {
         roomActions.add(leaveRoomButton);
         roomActions.add(refreshRoomsButton);
         rooms.add(roomActions, BorderLayout.SOUTH);
+        JPanel members = new JPanel(new BorderLayout(4, 4));
+        members.add(new JLabel("현재 방 참여자"), BorderLayout.NORTH);
+        members.add(new JScrollPane(memberList), BorderLayout.CENTER);
+        members.setPreferredSize(new Dimension(240, 110));
+        JPanel sidebar = new JPanel(new BorderLayout(0, 12));
+        sidebar.add(rooms, BorderLayout.CENTER);
+        sidebar.add(members, BorderLayout.SOUTH);
+        JPanel emojis = new JPanel(new GridLayout(2, 4, 4, 4));
+        for (JButton button : emojiButtons) emojis.add(button);
         JPanel footer = new JPanel(new BorderLayout(4, 4));
         footer.add(roomStatus, BorderLayout.NORTH);
+        footer.add(emojis, BorderLayout.CENTER);
         footer.add(bottom, BorderLayout.SOUTH);
         panel.add(top, BorderLayout.NORTH);
         panel.add(new JScrollPane(chatArea), BorderLayout.CENTER);
-        panel.add(rooms, BorderLayout.EAST);
+        panel.add(sidebar, BorderLayout.EAST);
         panel.add(footer, BorderLayout.SOUTH);
         updateControls();
         setTitle("재재 채팅 - " + nickname);
@@ -226,12 +261,13 @@ public class ChatClient extends JFrame implements ActionListener {
             try {
                 while (!connection.isClosed()) {
                     String message = input.readUTF();
+                    LocalDateTime receivedAt = LocalDateTime.now();
                     if (Protocol.LOGIN_OK.equals(Protocol.typeOf(message))) {
                         connection.setSoTimeout(0); // 로그인 후에는 다른 사람의 말을 계속 기다림
                     }
                     SwingUtilities.invokeLater(() -> {
                         // 이전 연결에서 늦게 도착한 메시지가 재접속 화면을 바꾸지 않게 한다.
-                        if (socket == connection) handleServerMessage(message);
+                        if (socket == connection) handleServerMessage(message, receivedAt);
                     });
                 }
             } catch (IOException e) {
@@ -248,13 +284,18 @@ public class ChatClient extends JFrame implements ActionListener {
     }
 
     // 수신 Thread가 invokeLater로 넘겼으므로 이 메서드는 EDT에서 실행된다.
-    private void handleServerMessage(String message) {
+    private void handleServerMessage(String message, LocalDateTime receivedAt) {
         String type = Protocol.typeOf(message);
         if (Protocol.ROOM_LIST.equals(type)) {
             if (loggedIn) updateRoomList(message);
             return;
         }
-        String[] fields = Protocol.parse(message, Protocol.CHAT.equals(type) ? 3 : 2);
+        if (Protocol.MEMBERS.equals(type)) {
+            if (loggedIn) updateMembers(message);
+            return;
+        }
+        String[] fields = Protocol.parse(message,
+                Protocol.CHAT.equals(type) || Protocol.EMOJI.equals(type) ? 3 : 2);
         if (fields.length < 2) return;
         switch (type) {
             case Protocol.LOGIN_OK:
@@ -269,7 +310,16 @@ public class ChatClient extends JFrame implements ActionListener {
                 loginStatus.setText(fields[1]);
                 break;
             case Protocol.CHAT:
-                if (loggedIn && fields.length == 3) appendText(fields[1] + ": " + fields[2]);
+                if (loggedIn && !currentRoom.isEmpty() && fields.length == 3) {
+                    appendText(fields[1] + ": " + fields[2]);
+                    conversation.add(receivedAt, currentRoom, fields[1], fields[2]);
+                }
+                break;
+            case Protocol.EMOJI:
+                if (loggedIn && !currentRoom.isEmpty() && fields.length == 3) {
+                    appendEmoji(fields[1], fields[2]);
+                    conversation.add(receivedAt, currentRoom, fields[1], "[이모티콘: " + fields[2] + "]");
+                }
                 break;
             case Protocol.ENTER:
                 if (loggedIn) appendText("[알림] " + fields[1] + "님이 입장했습니다.");
@@ -285,8 +335,10 @@ public class ChatClient extends JFrame implements ActionListener {
                 // 서버가 이동을 승인한 뒤에만 이전 방 대화를 지우고 현재 방을 바꾼다.
                 if (!currentRoom.equals(fields[1])) {
                     chatArea.setText("");
+                    conversation.clear();
                     messageField.setText("");
                 }
+                memberModel.clear();
                 currentRoom = fields[1];
                 roomRequestPending = false;
                 roomLabel.setText("현재 방: " + currentRoom);
@@ -310,8 +362,42 @@ public class ChatClient extends JFrame implements ActionListener {
     }
 
     private void appendText(String text) {
-        chatArea.append(text + "\n");
+        insertText(text + "\n", null);
+    }
+
+    private void insertText(String text, AttributeSet attributes) {
+        try {
+            chatArea.getStyledDocument().insertString(chatArea.getDocument().getLength(), text, attributes);
+        } catch (BadLocationException e) {
+            throw new IllegalStateException("대화 끝에 삽입할 수 없습니다.", e);
+        }
         chatArea.setCaretPosition(chatArea.getDocument().getLength());
+    }
+
+    private void appendEmoji(String sender, String name) {
+        ImageIcon icon = emojiImages.get(name);
+        if (icon == null) {
+            appendText(sender + ": [이모티콘: " + name + "]");
+            return;
+        }
+        insertText(sender + ": ", null);
+        SimpleAttributeSet attributes = new SimpleAttributeSet();
+        StyleConstants.setIcon(attributes, icon);
+        insertText(" ", attributes);
+        insertText("\n", null);
+    }
+
+    private void sendEmoji(String name) {
+        if (canUseRoom() && Protocol.isValidEmoji(name)) {
+            sendMessage(Protocol.make(Protocol.EMOJI, name));
+        }
+    }
+
+    private void updateMembers(String message) {
+        String[] fields = Protocol.parse(message, 0);
+        if (fields.length < 2 || currentRoom.isEmpty() || !currentRoom.equals(fields[1])) return;
+        memberModel.clear();
+        for (int i = 2; i < fields.length; i++) memberModel.addElement(fields[i]);
     }
 
     private void sendChat() {
@@ -352,6 +438,8 @@ public class ChatClient extends JFrame implements ActionListener {
         boolean ready = canUseRoom();
         messageField.setEnabled(ready);
         sendButton.setEnabled(ready);
+        for (JButton button : emojiButtons) button.setEnabled(ready);
+        saveButton.setEnabled(ready);
         roomNameField.setEnabled(ready);
         createRoomButton.setEnabled(ready);
         RoomItem selected = roomList.getSelectedValue();
@@ -423,6 +511,8 @@ public class ChatClient extends JFrame implements ActionListener {
         currentRoom = "";
         roomRequestPending = false;
         roomModel.clear();
+        memberModel.clear();
+        conversation.clear();
         roomNameField.setText("");
         messageField.setText("");
         chatArea.setText("");
