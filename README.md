@@ -50,9 +50,28 @@ Eclipse 에서 `ChatServer` 를 실행(기본 포트 30000)한 뒤 클라이언�
 
 ```bash
 javac -encoding UTF-8 -d bin $(find src -name "*.java")
+cp -R src/jaejae/client/images bin/jaejae/client/    # PNG 리소스도 클래스패스로 복사
 java -cp bin jaejae.server.ChatServer 30000          # 서버
 java -cp bin jaejae.client.ChatClient                # 클라이언트 (여러 개 실행)
 ```
+
+Windows PowerShell에서는 다음과 같이 컴파일하고 리소스를 복사합니다.
+
+```powershell
+javac -encoding UTF-8 -d bin (Get-ChildItem src -Recurse -Filter *.java).FullName
+Copy-Item -Recurse -Force src/jaejae/client/images bin/jaejae/client/
+java -cp bin jaejae.server.ChatServer 30000
+# 별도 터미널에서 실행
+java -cp bin jaejae.client.ChatClient
+```
+
+Eclipse에서는 프로젝트 Refresh(F5) 후 Build Automatically 또는 Project → Clean으로
+`src/jaejae/client/images/emoji/`의 PNG가 출력 폴더 `bin`에 복사되도록 합니다.
+이미지가 누락되면 이름 텍스트로 대체되며 채팅은 계속 사용할 수 있습니다.
+
+**현재 방 대화 저장**은 현재 방에 입장한 이후 받은 채팅·이모티콘을 버튼을 누른 시점까지
+UTF-8 텍스트로 저장합니다. 시간은 클라이언트의 로컬 수신 시각이며 방·보낸 사람도 함께 기록합니다.
+방 이동이 승인되거나 접속이 종료되면 현재 기록이 초기화되므로 필요한 대화는 이동 전에 저장하세요.
 
 ## 개발 환경
 
