@@ -15,7 +15,7 @@ import jaejae.server.ChatServer;
 /**
  * 완료 기준을 자동으로 돌려 보는 시나리오 테스트 (JUnit 없이 main 으로 실행).
  * [1]~[7] 10주차(로그인·채팅·퇴장), [8]~[15] 11주차(채팅방, docs/PROTOCOL.md v0.2),
- * [16]~[21] 12주차(참여자 목록·이모티콘·투표, v0.3).
+ * [16]~[21] 12주차(참여자 목록·이모티콘·투표, v0.3), [22]~[26] 13주차(늦게 들어온 사람의 투표 상태, VOTED, v0.4).
  *
  * 실행: java jaejae.test.ServerScenarioTest
  * 빈 포트로 서버를 띄우고, 가짜 클라이언트 여러 개로 접속해 결과를 확인한다. 실패하면 종료 코드 1.
@@ -235,6 +235,7 @@ public class ServerScenarioTest {
         roomScenarios(port);
         Thread.sleep(300);
         week12Scenarios(port);
+        week13Scenarios(port);
 
         server.stop();
         System.out.println("\n== 결과: 통과 " + passed + " · 실패 " + failed + " ==");
@@ -551,6 +552,155 @@ public class ServerScenarioTest {
             bot.close();
         }
         for (Bot bot : List.of(p1, p2, other)) {
+            bot.close();
+        }
+    }
+
+    private static void week13Scenarios(int port) throws Exception {
+        System.out.println("\n[22] 투표 중에 늦게 들어온 사람은 들어오자마자 지금 투표 상태를 받음");
+        Bot host = Bot.ready("방장", port);
+        Bot early = Bot.ready("먼저", port);
+        Bot late = Bot.ready("늦게", port);
+        host.send(Protocol.make(Protocol.ROOM_CREATE, "투표방"));
+        host.waitFor(Protocol.ROOM_JOINED);
+        early.send(Protocol.make(Protocol.ROOM_JOIN, "투표방"));
+        early.waitFor(Protocol.ROOM_JOINED);
+        host.send("VOTE_CREATE|회식 장소|고기|회|치킨");
+        host.waitFor(Protocol.VOTE);
+        early.waitFor(Protocol.VOTE);
+        early.send(Protocol.make(Protocol.VOTE_CAST, "3"));
+        List<String> earlyGot = early.drain(500);
+        String v = "VOTE|OPEN|방장|회식 장소|고기:0|회:0|치킨:1";
+        int stateAt = earlyGot.indexOf(v);
+        int votedAt = earlyGot.indexOf("VOTED|3");
+        check("투표한 사람은 집계 다음에 VOTED|3 받음", stateAt >= 0 && votedAt > stateAt, String.valueOf(earlyGot));
+        check("다른 사람은 VOTED 안 받음", !host.drain(500).toString().contains("VOTED"), "");
+        late.drain(300);
+        late.send(Protocol.make(Protocol.ROOM_JOIN, "투표방"));
+        List<String> lateGot = late.drain(500);
+        int membersAt = lateGot.indexOf("MEMBERS|투표방|방장|먼저|늦게");
+        int lateStateAt = lateGot.indexOf(v);
+        check("늦게 들어온 사람: MEMBERS 다음에 지금 투표 상태", membersAt >= 0 && lateStateAt > membersAt, String.valueOf(lateGot));
+        check("투표 안 한 사람에게는 VOTED 없음", !lateGot.toString().contains("VOTED"), "");
+        check("먼저 있던 사람은 투표 상태를 다시 받지 않음", !host.drain(500).toString().contains("VOTE|"), "");
+        late.send(Protocol.make(Protocol.VOTE_CAST, "1"));
+        v = "VOTE|OPEN|방장|회식 장소|고기:1|회:0|치킨:1";
+        check("늦게 들어온 사람도 투표 가능", v.equals(host.waitFor(Protocol.VOTE)), "");
+
+        System.out.println("\n[23] 투표하고 방을 나가도 표는 남고, 다시 들어오면 VOTED 로 내 선택을 알려 줌");
+        early.drain(300);
+        early.send(Protocol.ROOM_LEAVE);
+        early.waitFor(Protocol.ROOM_JOINED);
+        List<String> hostGot = host.drain(500);
+        check("남은 사람은 새 참여자 목록만 받고 집계는 안 바뀜",
+                hostGot.contains("MEMBERS|투표방|방장|늦게") && !hostGot.toString().contains("VOTE|"), String.valueOf(hostGot));
+        late.drain(300);
+        early.drain(300);
+        early.send(Protocol.make(Protocol.ROOM_JOIN, "투표방"));
+        List<String> backGot = early.drain(500);
+        int backStateAt = backGot.indexOf(v);
+        int backVotedAt = backGot.indexOf("VOTED|3");
+        check("다시 들어오면 같은 집계 + VOTED|3", backStateAt >= 0 && backVotedAt > backStateAt, String.valueOf(backGot));
+        early.send(Protocol.make(Protocol.VOTE_CAST, "1"));
+        check("다시 들어와도 두 번 투표는 거부", "VOTE_FAIL|이미 투표했습니다.".equals(early.waitFor(Protocol.VOTE_FAIL)), "");
+        check("거부된 뒤 집계 그대로", !host.drain(500).toString().contains("VOTE|"), "");
+
+        System.out.println("\n[24] 끝난 투표가 있는 방에 들어오면 최종 결과(CLOSED)를 받음");
+        host.send(Protocol.VOTE_END);
+        host.waitFor(Protocol.VOTE);
+        Bot after = Bot.ready("나중", port);
+        after.drain(300);
+        after.send(Protocol.make(Protocol.ROOM_JOIN, "투표방"));
+        String closed = after.waitFor(Protocol.VOTE);
+        check("들어오자마자 CLOSED 결과", "VOTE|CLOSED|방장|회식 장소|고기:1|회:0|치킨:1".equals(closed), String.valueOf(closed));
+        Bot empty = Bot.ready("빈방", port);
+        empty.send(Protocol.make(Protocol.ROOM_CREATE, "투표없는방"));
+        List<String> emptyGot = empty.drain(500);
+        check("투표 없는 방에 들어가면 VOTE 없음", emptyGot.contains("ROOM_JOINED|투표없는방") && !emptyGot.toString().contains("VOTE|"), String.valueOf(emptyGot));
+
+        System.out.println("\n[25] 동시성: 10명이 투표하는 도중에 10명이 동시에 들어와도 모두 같은 최종 집계를 봄");
+        host.send("VOTE_CREATE|동시 투표|A|B");
+        host.waitFor(Protocol.VOTE);
+        List<Bot> voters = new ArrayList<>();
+        List<Bot> joiners = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            Bot bot = Bot.ready("동투" + i, port);
+            bot.send(Protocol.make(Protocol.ROOM_JOIN, "투표방"));
+            bot.waitFor(Protocol.ROOM_JOINED);
+            voters.add(bot);
+        }
+        for (int i = 0; i < 10; i++) {
+            joiners.add(Bot.ready("동입" + i, port));
+        }
+        for (Bot bot : voters) {
+            bot.drain(200);
+        }
+        for (Bot bot : joiners) {
+            bot.drain(200);
+        }
+        host.drain(300);
+        List<Bot> all = new ArrayList<>();
+        all.addAll(voters);
+        all.addAll(joiners);
+        // 앞 10명은 투표, 뒤 10명은 입장을 같은 순간에 시작한다
+        runTogether(all, (bot, i) -> bot.send(i < 10
+                ? Protocol.make(Protocol.VOTE_CAST, i % 2 == 0 ? "1" : "2")
+                : Protocol.make(Protocol.ROOM_JOIN, "투표방")));
+        String expect = "VOTE|OPEN|방장|동시 투표|A:5|B:5";
+        check("만든 사람이 마지막에 받은 집계 = A:5 B:5", expect.equals(lastOf(host.drain(1000), Protocol.VOTE)), "");
+        int same = 0;
+        int noVoted = 0;
+        // 들어온 사람마다 받은 VOTE 개수. 1이면 투표가 다 끝난 뒤에 들어온 것이고, 2 이상이면 투표 도중에 들어와 이후 집계를 더 받은 것
+        String voteCounts = "";
+        for (Bot bot : joiners) {
+            List<String> got = bot.drain(300);
+            int n = 0;
+            for (String m : got) {
+                if (Protocol.typeOf(m).equals(Protocol.VOTE)) {
+                    n++;
+                }
+            }
+            voteCounts = voteCounts + n + " ";
+            if (expect.equals(lastOf(got, Protocol.VOTE))) {
+                same++;
+            }
+            if (!got.toString().contains("VOTED")) {
+                noVoted++;
+            }
+        }
+        check("동시에 들어온 10명 모두 마지막 집계가 같음", same == 10, same + "명, 받은 VOTE 개수: " + voteCounts.trim());
+        check("들어오기만 한 10명은 VOTED 를 받지 않음", noVoted == 10, noVoted + "명");
+        int votedOk = 0;
+        for (int i = 0; i < voters.size(); i++) {
+            List<String> got = voters.get(i).drain(300);
+            if (got.contains("VOTED|" + (i % 2 == 0 ? "1" : "2")) && expect.equals(lastOf(got, Protocol.VOTE))) {
+                votedOk++;
+            }
+        }
+        check("투표한 10명은 자기 번호의 VOTED 와 같은 최종 집계", votedOk == 10, votedOk + "명");
+
+        System.out.println("\n[26] 로비에 투표가 있으면 로그인하자마자 로비 투표 상태를 받음");
+        Bot lobbyHost = Bot.ready("로비장", port);
+        lobbyHost.send("VOTE_CREATE|로비 투표|네|아니오");
+        lobbyHost.waitFor(Protocol.VOTE);
+        Bot newcomer = Bot.login("신입", port);
+        List<String> loginGot = newcomer.drain(500);
+        int okAt = loginGot.indexOf("LOGIN_OK|신입");
+        int lobbyVoteAt = loginGot.indexOf("VOTE|OPEN|로비장|로비 투표|네:0|아니오:0");
+        int listAt = -1;
+        for (int i = 0; i < loginGot.size(); i++) {
+            if (Protocol.typeOf(loginGot.get(i)).equals(Protocol.ROOM_LIST)) {
+                listAt = i;
+                break;
+            }
+        }
+        check("LOGIN_OK 다음, ROOM_LIST 앞에 로비 투표 상태", okAt == 0 && lobbyVoteAt > okAt && listAt > lobbyVoteAt, String.valueOf(loginGot));
+        lobbyHost.send(Protocol.VOTE_END);   // 뒤에 다른 테스트가 붙어도 로비에 진행 중 투표가 남지 않게
+
+        for (Bot bot : all) {
+            bot.close();
+        }
+        for (Bot bot : List.of(host, early, late, after, empty, lobbyHost, newcomer)) {
             bot.close();
         }
     }
