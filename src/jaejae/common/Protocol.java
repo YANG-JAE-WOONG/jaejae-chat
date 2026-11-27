@@ -58,6 +58,7 @@ public class Protocol {
     public static final String MEMBERS = "MEMBERS";         // MEMBERS|방이름|닉네임|닉네임 (들어온 순서)
     public static final String VOTE = "VOTE";               // VOTE|상태|만든사람|질문|선택지:표수|선택지:표수
     public static final String VOTE_FAIL = "VOTE_FAIL";     // VOTE_FAIL|이유
+    public static final String VOTED = "VOTED";             // VOTED|내가고른번호 (투표한 사람에게만)
 
     /** VOTE 메시지의 상태 칸 */
     public static final String VOTE_OPEN = "OPEN";
