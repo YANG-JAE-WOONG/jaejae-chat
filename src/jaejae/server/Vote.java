@@ -14,8 +14,12 @@ class Vote {
     private String question;
     private ArrayList<String> options;
     private int[] counts;
-    /** 이미 투표한 사람의 닉네임. 한 사람이 두 번 투표하지 못하게 막는 데 쓴다. */
+    /**
+     * 이미 투표한 사람의 닉네임과 그 사람이 고른 번호(1부터). 같은 순서로 넣어서 i 번째끼리 짝이 된다.
+     * 닉네임으로 기억하므로 방을 나갔다 다시 들어와도 한 표가 그대로 남는다.
+     */
     private ArrayList<String> voters = new ArrayList<>();
+    private ArrayList<Integer> choices = new ArrayList<>();
     private boolean open = true;
 
     Vote(String creator, String question, ArrayList<String> options) {
@@ -41,10 +45,21 @@ class Vote {
         return voters.contains(name);
     }
 
-    /** index 는 0부터. 검사(진행 중인지, 이미 투표했는지, 번호 범위)는 부르는 쪽에서 먼저 한다. */
-    void cast(String name, int index) {
+    /** 이 사람이 고른 선택지 번호(1부터). 아직 투표하지 않았으면 0. */
+    int choiceOf(String name) {
+        for (int i = 0; i < voters.size(); i++) {
+            if (voters.get(i).equals(name)) {
+                return choices.get(i);
+            }
+        }
+        return 0;
+    }
+
+    /** number 는 1부터. 검사(진행 중인지, 이미 투표했는지, 번호 범위)는 부르는 쪽에서 먼저 한다. */
+    void cast(String name, int number) {
         voters.add(name);
-        counts[index]++;
+        choices.add(number);
+        counts[number - 1]++;
     }
 
     void close() {

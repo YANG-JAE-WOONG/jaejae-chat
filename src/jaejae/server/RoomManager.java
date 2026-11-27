@@ -28,7 +28,7 @@ class RoomManager {
 
     /**
      * 닉네임 중복 검사, 명단 추가, 로비 입장을 한 번에 한다.
-     * 성공하면 이 사용자는 LOGIN_OK, ROOM_JOINED|로비, MEMBERS, ROOM_LIST, INFO 순서로 받는다.
+     * 성공하면 이 사용자는 LOGIN_OK, ROOM_JOINED|로비, MEMBERS, (로비에 투표가 있으면 VOTE), ROOM_LIST, INFO 순서로 받는다.
      */
     synchronized boolean login(ClientHandler user) {
         for (ClientHandler u : users) {
@@ -183,9 +183,10 @@ class RoomManager {
             voteFail(user, "없는 선택지입니다.");
             return;
         }
-        vote.cast(user.getUserName(), number - 1);
+        vote.cast(user.getUserName(), number);
         server.log("[" + room.getName() + "] " + user.getUserName() + " 투표 " + number + "번");
         room.sendAll(vote.stateMessage(), null);
+        user.send(Protocol.make(Protocol.VOTED, String.valueOf(number)));   // 투표한 사람에게만
     }
 
     /** 투표를 끝낸다. 만든 사람만 끝낼 수 있고, 끝나면 최종 결과(CLOSED)를 방 사람 모두에게 보낸다. */
@@ -230,6 +231,7 @@ class RoomManager {
     /**
      * 방에 넣고, 그 방에 먼저 있던 사람에게 ENTER, 나에게 ROOM_JOINED 를 보낸 뒤
      * 나를 포함한 방 사람 모두에게 새 참여자 목록(MEMBERS)을 보낸다.
+     * 방에 투표가 있으면 나에게만 지금 투표 상태를 보내고, 이미 투표한 사람이면 고른 번호(VOTED)도 보낸다.
      */
     private void enter(ClientHandler user, Room room) {
         room.sendAll(Protocol.make(Protocol.ENTER, user.getUserName()), null);
@@ -237,6 +239,14 @@ class RoomManager {
         user.setRoom(room);
         user.send(Protocol.make(Protocol.ROOM_JOINED, room.getName()));
         room.sendAll(room.membersMessage(), null);
+        Vote vote = room.getVote();
+        if (vote != null) {
+            user.send(vote.stateMessage());
+            int choice = vote.choiceOf(user.getUserName());
+            if (choice > 0) {
+                user.send(Protocol.make(Protocol.VOTED, String.valueOf(choice)));
+            }
+        }
     }
 
     /**
