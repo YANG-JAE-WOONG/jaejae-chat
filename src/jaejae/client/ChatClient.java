@@ -42,6 +42,8 @@ public class ChatClient extends JFrame implements ActionListener {
     private final JButton joinRoomButton = UiTheme.button("선택 방 입장", false);
     private final JButton leaveRoomButton = UiTheme.button("로비로 나가기", false);
     private final JButton refreshRoomsButton = UiTheme.button("목록 새로고침", false);
+    private final JButton createVoteButton = UiTheme.button("투표 만들기", false);
+    private final VoteState voteState = new VoteState();
 
     // 화면과 아래 연결 상태는 EDT에서만 변경한다.
     private Socket socket;
@@ -94,6 +96,7 @@ public class ChatClient extends JFrame implements ActionListener {
         for (JTextField f : new JTextField[]{nameField, hostField, portField, messageField})
             f.addActionListener(this);
         createRoomButton.addActionListener(e -> promptCreateRoom());
+        createVoteButton.addActionListener(e -> promptCreateVote());
         saveButton.addActionListener(e -> { if (canUseRoom()) conversation.save(this); });
         for (int i = 0; i < Protocol.EMOJIS.length; i++) {
             String name = Protocol.EMOJIS[i];
@@ -109,7 +112,8 @@ public class ChatClient extends JFrame implements ActionListener {
         roomsView = new RoomListView(roomList, createRoomButton, refreshRoomsButton,
                 this::joinRoom, this::disconnect);
         chatView = new ConversationView(roomLabel, messageField, sendButton, emojiButtons,
-                this::showRooms, this::showMembers, saveButton, leaveRoomButton, exitButton);
+                this::showRooms, this::showMembers, saveButton, leaveRoomButton, exitButton,
+                createVoteButton, this::castVote, this::confirmEndVote);
         loginView = new LoginView(nameField, hostField, portField, connectButton, loginStatus);
         cards.add(roomsView, "rooms"); cards.add(chatView, "chat");
         connectedView.add(cards);
@@ -175,6 +179,63 @@ public class ChatClient extends JFrame implements ActionListener {
     private void disconnect() {
         cleanup(true); showLoginPanel();
         loginStatus.setText("접속을 종료했습니다. 다시 접속할 수 있습니다.");
+    }
+
+    private void promptCreateVote() {
+        if (!canUseRoom() || !voteState.canCreate()) return;
+        Socket connection = socket;
+        long generation = voteState.generation;
+        String request = VoteCreateDialog.showDialog(this);
+        // 모달 창이 떠 있어도 EDT는 서버 응답을 계속 처리한다.
+        if (request != null && socket == connection && generation == voteState.generation)
+            createVote(request);
+    }
+
+    private void createVote(String request) {
+        if (!canUseRoom() || !voteState.canCreate()) return;
+        sendVoteRequest(VoteState.Pending.CREATE, request);
+    }
+
+    private void castVote(int number) {
+        if (!canUseRoom() || !voteState.canCast() || number < 1 || number > voteState.current.options().size()) return;
+        sendVoteRequest(VoteState.Pending.CAST, Protocol.make(Protocol.VOTE_CAST, Integer.toString(number)));
+    }
+
+    private void confirmEndVote() {
+        if (!canUseRoom() || !voteState.canEnd(nickname)) return;
+        long generation = voteState.generation;
+        int answer = JOptionPane.showConfirmDialog(this, "투표를 끝내고 최종 결과를 표시할까요?",
+                "투표 끝내기", JOptionPane.YES_NO_OPTION);
+        if (answer == JOptionPane.YES_OPTION && generation == voteState.generation) endVote();
+    }
+
+    private void endVote() {
+        if (canUseRoom() && voteState.canEnd(nickname))
+            sendVoteRequest(VoteState.Pending.END, Protocol.make(Protocol.VOTE_END));
+    }
+
+    private void sendVoteRequest(VoteState.Pending request, String message) {
+        voteState.begin(request);
+        roomStatus.setText("투표 요청 응답을 기다리는 중입니다…");
+        updateControls();
+        sendMessage(message); // 실패하면 기존 cleanup이 연결과 투표 상태를 함께 초기화한다.
+    }
+
+    private void receiveVote(String type, String message) {
+        if (!loggedIn || currentRoom.isEmpty()) return;
+        try {
+            if (Protocol.VOTE.equals(type)) voteState.receiveVote(message, nickname);
+            else if (Protocol.VOTED.equals(type)) voteState.receiveVoted(message);
+            else {
+                String[] fields = Protocol.parse(message, 2);
+                if (fields.length < 2) return;
+                voteState.fail(fields[1]);
+            }
+            if (!roomRequestPending) roomStatus.setText(voteState.notice.isEmpty() ? " " : voteState.notice);
+            updateControls();
+        } catch (IllegalArgumentException | ArithmeticException ex) {
+            roomStatus.setText("투표 응답 형식을 확인할 수 없습니다.");
+        }
     }
 
     private void connectToServer() {
@@ -259,6 +320,10 @@ public class ChatClient extends JFrame implements ActionListener {
     // 수신 Thread가 invokeLater로 넘겼으므로 이 메서드는 EDT에서 실행된다.
     private void handleServerMessage(String message, LocalDateTime receivedAt) {
         String type = Protocol.typeOf(message);
+        if (Protocol.VOTE.equals(type) || Protocol.VOTED.equals(type) || Protocol.VOTE_FAIL.equals(type)) {
+            receiveVote(type, message);
+            return;
+        }
         if (Protocol.ROOM_LIST.equals(type)) {
             if (loggedIn) updateRoomList(message);
             return;
@@ -310,6 +375,7 @@ public class ChatClient extends JFrame implements ActionListener {
                 if (!loggedIn) return;
                 // 서버가 이동을 승인한 뒤에만 이전 방 대화를 지우고 현재 방을 바꾼다.
                 if (!currentRoom.equals(fields[1])) {
+                    voteState.reset();
                     chatView.reset();
                     conversation.clear();
                     messageField.setText("");
@@ -411,6 +477,8 @@ public class ChatClient extends JFrame implements ActionListener {
         if (chatView != null) {
             chatView.emojiToggle.setEnabled(ready);
             chatView.membersButton.setEnabled(ready);
+            createVoteButton.setEnabled(ready && voteState.canCreate());
+            chatView.renderVote(voteState, nickname, ready);
         }
     }
 
@@ -476,6 +544,7 @@ public class ChatClient extends JFrame implements ActionListener {
         nickname = "";
         currentRoom = "";
         roomRequestPending = false;
+        voteState.reset();
         roomModel.clear();
         memberModel.clear();
         conversation.clear();

@@ -11,9 +11,13 @@ final class ConversationView extends JPanel {
     final JButton backButton = UiTheme.button("목록", false);
     final JButton menuButton = UiTheme.button("", false);
     private final JPanel emojiPanel;
+    final VotePanel votePanel;
+    private final JScrollPane voteScroll;
+    private final JSplitPane body;
 
     ConversationView(JLabel roomTitle, JTextField input, JButton send, JButton[] emojis, Runnable back,
-                     Runnable members, JButton save, JButton leave, JButton exit) {
+                     Runnable members, JButton save, JButton leave, JButton exit, JButton createVote,
+                     java.util.function.IntConsumer castVote, Runnable endVote) {
         super(new BorderLayout());
         setBackground(Color.WHITE);
         JPanel header = UiTheme.panel(new BorderLayout(4, 0), Color.WHITE);
@@ -36,8 +40,8 @@ final class ConversationView extends JPanel {
         menuButton.setIcon(UiTheme.menuIcon()); menuButton.setToolTipText("방 메뉴");
         menuButton.getAccessibleContext().setAccessibleName("방 메뉴");
         JPopupMenu menu = new JPopupMenu();
-        menu.setLayout(new GridLayout(3, 1, 0, 4));
-        for (JButton action : new JButton[]{save, leave, exit}) {
+        menu.setLayout(new GridLayout(4, 1, 0, 4));
+        for (JButton action : new JButton[]{createVote, save, leave, exit}) {
             menu.add(action);
             action.addActionListener(e -> menu.setVisible(false));
         }
@@ -45,7 +49,17 @@ final class ConversationView extends JPanel {
                 menuButton.getWidth() - menu.getPreferredSize().width, menuButton.getHeight()));
         header.add(menuButton, BorderLayout.EAST);
         add(header, BorderLayout.NORTH);
-        add(timeline);
+        votePanel = new VotePanel(castVote, endVote);
+        voteScroll = new JScrollPane(votePanel);
+        UiTheme.scroll(voteScroll); voteScroll.setBorder(null);
+        voteScroll.getViewport().setBackground(Color.WHITE);
+        voteScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        voteScroll.setMinimumSize(new Dimension(0, 0));
+        timeline.setMinimumSize(new Dimension(0, 0));
+        body = new JSplitPane(JSplitPane.VERTICAL_SPLIT, voteScroll, timeline);
+        body.setBorder(null); body.setResizeWeight(0.5); body.setContinuousLayout(true);
+        voteScroll.setVisible(false); body.setDividerSize(0); body.setDividerLocation(0);
+        add(body);
         JPanel footer = UiTheme.panel(new BorderLayout(0, 8), Color.WHITE);
         JPanel composer = UiTheme.panel(new BorderLayout(8, 0), Color.WHITE);
         composer.setBorder(new EmptyBorder(8, 8, 8, 8));
@@ -78,4 +92,19 @@ final class ConversationView extends JPanel {
     }
 
     void reset() { emojiPanel.setVisible(false); timeline.clearMessages(); }
+
+    void renderVote(VoteState state, String nickname, boolean ready) {
+        boolean visible = state.current != null;
+        boolean changed = voteScroll.isVisible() != visible;
+        votePanel.render(state, nickname, ready);
+        voteScroll.setVisible(visible); body.setDividerSize(visible ? 6 : 0);
+        if (changed) {
+            revalidate();
+            SwingUtilities.invokeLater(() -> {
+                body.setDividerLocation(voteScroll.isVisible()
+                        ? Math.min(votePanel.getPreferredSize().height, body.getHeight() / 2) : 0);
+                timeline.restoreView();
+            });
+        }
+    }
 }
