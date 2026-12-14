@@ -15,7 +15,8 @@ import jaejae.server.ChatServer;
 /**
  * 완료 기준을 자동으로 돌려 보는 시나리오 테스트 (JUnit 없이 main 으로 실행).
  * [1]~[7] 10주차(로그인·채팅·퇴장), [8]~[15] 11주차(채팅방, docs/PROTOCOL.md v0.2),
- * [16]~[21] 12주차(참여자 목록·이모티콘·투표, v0.3), [22]~[26] 13주차(늦게 들어온 사람의 투표 상태, VOTED, v0.4).
+ * [16]~[21] 12주차(참여자 목록·이모티콘·투표, v0.3), [22]~[26] 13주차(늦게 들어온 사람의 투표 상태, VOTED, v0.4),
+ * [27]~[32] 14주차(만든 사람 퇴장, 빈 방, 읽지 않는 클라이언트, 서버 종료).
  *
  * 실행: java jaejae.test.ServerScenarioTest
  * 빈 포트로 서버를 띄우고, 가짜 클라이언트 여러 개로 접속해 결과를 확인한다. 실패하면 종료 코드 1.
@@ -236,8 +237,10 @@ public class ServerScenarioTest {
         Thread.sleep(300);
         week12Scenarios(port);
         week13Scenarios(port);
+        Thread.sleep(300);
+        week14Scenarios(port);
+        shutdownScenario(server, port);
 
-        server.stop();
         System.out.println("\n== 결과: 통과 " + passed + " · 실패 " + failed + " ==");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -703,6 +706,242 @@ public class ServerScenarioTest {
         for (Bot bot : List.of(host, early, late, after, empty, lobbyHost, newcomer)) {
             bot.close();
         }
+    }
+
+    /** 14주차 완료 기준 (예외 처리, 동기화 다시 점검) */
+    private static void week14Scenarios(int port) throws Exception {
+        System.out.println("\n[27] 투표를 만든 사람이 방을 나가면 지금까지의 표로 투표가 끝남");
+        Bot maker = Bot.ready("만듦", port);
+        Bot stay1 = Bot.ready("남음1", port);
+        Bot stay2 = Bot.ready("남음2", port);
+        maker.send(Protocol.make(Protocol.ROOM_CREATE, "퇴장방"));
+        maker.waitFor(Protocol.ROOM_JOINED);
+        stay1.send(Protocol.make(Protocol.ROOM_JOIN, "퇴장방"));
+        stay1.waitFor(Protocol.ROOM_JOINED);
+        stay2.send(Protocol.make(Protocol.ROOM_JOIN, "퇴장방"));
+        stay2.waitFor(Protocol.ROOM_JOINED);
+        maker.send("VOTE_CREATE|영화|액션|코미디");
+        maker.waitFor(Protocol.VOTE);
+        stay1.send(Protocol.make(Protocol.VOTE_CAST, "2"));
+        stay1.waitFor(Protocol.VOTED);
+        stay2.drain(300);
+        stay2.send(Protocol.make(Protocol.VOTE_CAST, "1"));
+        stay2.waitFor(Protocol.VOTED);
+        stay1.drain(300);
+        stay2.send(Protocol.ROOM_LEAVE);   // 만든 사람이 아닌 사람이 나가면 투표는 그대로
+        stay2.waitFor(Protocol.ROOM_JOINED);
+        List<String> notMaker = stay1.drain(500);
+        check("만든 사람이 아닌 사람이 나가면 투표는 계속", !notMaker.toString().contains("VOTE|"), String.valueOf(notMaker));
+        maker.drain(300);
+        maker.send(Protocol.ROOM_LEAVE);
+        List<String> got = stay1.drain(500);
+        String closed = "VOTE|CLOSED|만듦|영화|액션:1|코미디:1";
+        int leaveAt = got.indexOf("LEAVE|만듦");
+        int membersAt = got.indexOf("MEMBERS|퇴장방|남음1");
+        int infoAt = got.indexOf("INFO|투표를 만든 만듦님이 나가서 투표가 끝났습니다.");
+        int closedAt = got.indexOf(closed);
+        check("남은 사람: LEAVE, MEMBERS 다음에 안내와 최종 결과(CLOSED)",
+                leaveAt >= 0 && membersAt > leaveAt && infoAt > membersAt && closedAt > infoAt, String.valueOf(got));
+        stay1.send(Protocol.make(Protocol.VOTE_CAST, "1"));
+        check("끝난 투표에 투표 → 거부", "VOTE_FAIL|진행 중인 투표가 없습니다.".equals(stay1.waitFor(Protocol.VOTE_FAIL)), "");
+        maker.drain(300);
+        maker.send(Protocol.make(Protocol.ROOM_JOIN, "퇴장방"));
+        check("만든 사람이 다시 들어와도 CLOSED", closed.equals(maker.waitFor(Protocol.VOTE)), "");
+        stay1.drain(300);
+        stay1.send("VOTE_CREATE|다음 투표|예|아니오");
+        check("남은 사람이 새 투표를 만들 수 있음", "VOTE|OPEN|남음1|다음 투표|예:0|아니오:0".equals(maker.waitFor(Protocol.VOTE)), "");
+
+        System.out.println("\n[28] 만든 사람이 강제 종료(소켓만 닫음)해도 같은 처리");
+        maker.drain(300);
+        stay1.drain(300);
+        stay1.close();
+        got = maker.drain(800);
+        check("남은 사람에게 안내와 CLOSED",
+                got.contains("INFO|투표를 만든 남음1님이 나가서 투표가 끝났습니다.") && got.contains("VOTE|CLOSED|남음1|다음 투표|예:0|아니오:0"), String.valueOf(got));
+
+        System.out.println("\n[29] 투표 있는 방이 비면 방과 투표가 같이 없어지고, 같은 이름으로 다시 만들면 새 방");
+        maker.send(Protocol.ROOM_LEAVE);
+        String list = maker.lastRoomList();
+        check("빈 방이 목록에서 빠짐", list != null && !list.contains("퇴장방"), String.valueOf(list));
+        maker.send(Protocol.make(Protocol.ROOM_CREATE, "퇴장방"));
+        List<String> again = maker.drain(500);
+        check("다시 만든 방에는 옛 투표가 없음", again.contains("ROOM_JOINED|퇴장방") && !again.toString().contains("VOTE|"), String.valueOf(again));
+
+        System.out.println("\n[30] 동시성: 만든 사람이 나가는 순간 10명이 동시에 투표해도 모두 같은 최종 결과");
+        List<Bot> crowd = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            Bot bot = Bot.ready("막판" + i, port);
+            bot.send(Protocol.make(Protocol.ROOM_JOIN, "퇴장방"));
+            bot.waitFor(Protocol.ROOM_JOINED);
+            crowd.add(bot);
+        }
+        maker.send("VOTE_CREATE|막판 투표|A|B");
+        for (Bot bot : crowd) {
+            bot.drain(200);
+        }
+        maker.drain(200);
+        List<Bot> racers = new ArrayList<>(crowd);
+        racers.add(maker);
+        runTogether(racers, (bot, i) -> bot.send(i < 10 ? Protocol.make(Protocol.VOTE_CAST, i % 2 == 0 ? "1" : "2") : Protocol.ROOM_LEAVE));
+        String finalState = null;
+        int sameFinal = 0;
+        int accepted = 0;
+        boolean afterClose = false;
+        for (Bot bot : crowd) {
+            List<String> mine = bot.drain(500);
+            String last = lastOf(mine, Protocol.VOTE);
+            if (finalState == null) {
+                finalState = last;
+            }
+            if (last != null && last.equals(finalState)) {
+                sameFinal++;
+            }
+            if (mine.toString().contains("VOTED|")) {
+                accepted++;
+            }
+            // CLOSED 다음에 다시 OPEN 이 오면 끝난 투표가 바뀐 것
+            boolean seenClosed = false;
+            for (String m : mine) {
+                if (m.startsWith("VOTE|CLOSED|")) {
+                    seenClosed = true;
+                } else if (seenClosed && m.startsWith("VOTE|OPEN|")) {
+                    afterClose = true;
+                }
+            }
+        }
+        int total = 0;
+        if (finalState != null) {
+            String[] f = Protocol.parse(finalState, 0);
+            for (int i = 4; i < f.length; i++) {
+                total += Integer.parseInt(f[i].substring(f[i].lastIndexOf(':') + 1));
+            }
+        }
+        check("10명 모두 마지막으로 받은 것이 같은 CLOSED 결과", sameFinal == 10 && finalState != null && finalState.startsWith("VOTE|CLOSED|"),
+                sameFinal + "명, " + finalState);
+        check("결과의 표 수 합 = 투표가 받아들여진 사람 수", total == accepted, "합 " + total + ", 받아들여짐 " + accepted);
+        check("끝난 뒤에 OPEN 이 다시 오지 않음", !afterClose, "");
+
+        System.out.println("\n[31] 동시성: 메시지를 읽지 않는 클라이언트가 있어도 다른 방은 멈추지 않고, 그 클라이언트만 끊김");
+        Socket slow = new Socket("localhost", port);
+        DataOutputStream slowOut = new DataOutputStream(slow.getOutputStream());
+        slowOut.writeUTF(Protocol.make(Protocol.LOGIN, "안읽음"));
+        slowOut.writeUTF(Protocol.make(Protocol.ROOM_CREATE, "수다방"));
+        Bot talker = Bot.ready("수다쟁이", port);
+        Thread.sleep(300);
+        talker.send(Protocol.make(Protocol.ROOM_JOIN, "수다방"));
+        talker.waitFor(Protocol.ROOM_JOINED);
+        Bot other = Bot.ready("다른방", port);
+        other.send(Protocol.make(Protocol.ROOM_CREATE, "조용한방"));
+        other.waitFor(Protocol.ROOM_JOINED);
+        other.drain(300);
+        List<String> talkerGot = new ArrayList<>();
+        Thread talkerReader = new Thread(() -> {
+            try {
+                while (true) {
+                    String m = talker.in.readUTF();
+                    synchronized (talkerGot) {
+                        if (!m.startsWith("CHAT|")) {
+                            talkerGot.add(m);
+                        }
+                    }
+                }
+            } catch (IOException e) {
+                // 테스트 끝에 소켓을 닫으면 끝남
+            }
+        });
+        talker.socket.setSoTimeout(0);
+        talkerReader.start();
+        String longText = "가".repeat(500);
+        Thread spammer = new Thread(() -> {
+            try {
+                for (int i = 0; i < 3000; i++) {
+                    talker.send(Protocol.make(Protocol.CHAT, longText));
+                }
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        });
+        spammer.start();
+        int fast = 0;
+        long worst = 0;
+        for (int i = 0; i < 5; i++) {
+            Thread.sleep(300);
+            long t0 = System.currentTimeMillis();
+            other.send(Protocol.make(Protocol.CHAT, "핑" + i));
+            String echo = other.waitFor(Protocol.CHAT);
+            long ms = System.currentTimeMillis() - t0;
+            worst = Math.max(worst, ms);
+            if (("CHAT|다른방|핑" + i).equals(echo)) {
+                fast++;
+            }
+        }
+        spammer.join();
+        check("수다 3000개가 오가는 중에도 다른 방 채팅 5번 모두 2초 안에 돌아옴", fast == 5, fast + "번, 가장 느린 왕복 " + worst + "ms");
+        Thread.sleep(1000);
+        boolean slowLeft;
+        synchronized (talkerGot) {
+            slowLeft = talkerGot.contains("LEAVE|안읽음");
+        }
+        check("읽지 않던 클라이언트는 끊기고 같은 방에 LEAVE", slowLeft, "");
+        slow.close();
+        talker.close();
+        talkerReader.join();
+
+        for (Bot bot : crowd) {
+            bot.close();
+        }
+        for (Bot bot : List.of(maker, stay2, other)) {
+            bot.close();
+        }
+    }
+
+    /** [32] 서버 종료: 접속자 모두 안내를 받고 연결이 끊기며, 그 뒤에는 새로 접속할 수 없음 */
+    private static void shutdownScenario(ChatServer server, int port) throws Exception {
+        System.out.println("\n[32] 서버 종료: 접속자에게 안내 후 연결 끊김, 이후 접속 불가");
+        Thread.sleep(300);
+        Bot u1 = Bot.ready("끝1", port);
+        Bot u2 = Bot.ready("끝2", port);
+        u2.send(Protocol.make(Protocol.ROOM_CREATE, "마지막방"));
+        u2.waitFor(Protocol.ROOM_JOINED);
+        u1.drain(300);
+        u2.drain(300);
+        Thread stopper = new Thread(() -> {
+            try {
+                server.stop();
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        });
+        stopper.start();
+        int notified = 0;
+        int disconnected = 0;
+        for (Bot bot : List.of(u1, u2)) {
+            List<String> got = new ArrayList<>();
+            try {
+                while (true) {
+                    got.add(bot.in.readUTF());
+                }
+            } catch (java.io.EOFException e) {
+                disconnected++;
+            } catch (IOException e) {
+                // 2초 안에 안 끊기면 SocketTimeoutException
+            }
+            if (got.contains("INFO|서버가 종료되어 연결이 끊어집니다.")) {
+                notified++;
+            }
+        }
+        stopper.join();
+        check("방에 있는 사람, 로비에 있는 사람 모두 종료 안내를 받음", notified == 2, notified + "명");
+        check("안내 뒤 서버가 연결을 닫음 (EOF)", disconnected == 2, disconnected + "명");
+        boolean refused = false;
+        try (Socket s = new Socket("localhost", port)) {
+            refused = false;
+        } catch (IOException e) {
+            refused = true;
+        }
+        check("종료 뒤 새 접속은 거부됨", refused, "");
+        u1.close();
+        u2.close();
     }
 
     /** 받은 메시지 중 type 종류의 마지막 것 (없으면 null) */
