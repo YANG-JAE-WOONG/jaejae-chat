@@ -8,8 +8,9 @@ import jaejae.common.Protocol;
  * 접속자 명단과 방 목록을 같이 관리한다. 방 안의 참여자 목록과 투표도 여기서 바꾼다.
  * 밖에서 부르는 메서드는 모두 synchronized 라서 여러 스레드가 동시에 방을 바꿔도 한 번에 하나씩 처리된다.
  *
- * 결과를 알리는 전송(ENTER, LEAVE, ROOM_LIST 등)도 락 안에서 한다. 락 밖에서 보내면
+ * 결과를 알리는 send(ENTER, LEAVE, ROOM_LIST 등)도 락 안에서 부른다. 락 밖에서 부르면
  * 나중에 만든 방 목록이 먼저 도착하고 옛날 목록이 뒤에 도착해서 화면에 방이 빠질 수 있다.
+ * send() 는 보낼 목록에 넣기만 하므로 받는 사람이 읽지 않아도 락을 오래 잡지 않는다.
  * send() 안에서는 RoomManager 를 부르지 않으므로 락 순서가 한 방향이라 데드락이 생기지 않는다.
  */
 class RoomManager {
@@ -20,6 +21,8 @@ class RoomManager {
     /** 방 목록. 만든 순서대로 들어 있고 로비가 항상 첫 번째 */
     private ArrayList<Room> rooms = new ArrayList<>();
     private Room lobby = new Room(Protocol.LOBBY);
+    /** 서버를 끄는 중이면 새 로그인을 받지 않는다. */
+    private boolean closing = false;
 
     RoomManager(ChatServer server) {
         this.server = server;
@@ -28,12 +31,16 @@ class RoomManager {
 
     /**
      * 닉네임 중복 검사, 명단 추가, 로비 입장을 한 번에 한다.
-     * 성공하면 이 사용자는 LOGIN_OK, ROOM_JOINED|로비, MEMBERS, (로비에 투표가 있으면 VOTE), ROOM_LIST, INFO 순서로 받는다.
+     * 성공하면 null 을 돌려주고, 이 사용자는 LOGIN_OK, ROOM_JOINED|로비, MEMBERS, (로비에 투표가 있으면 VOTE), ROOM_LIST, INFO 순서로 받는다.
+     * 실패하면 거부 이유를 돌려준다.
      */
-    synchronized boolean login(ClientHandler user) {
+    synchronized String login(ClientHandler user) {
+        if (closing) {
+            return "서버가 종료 중입니다.";
+        }
         for (ClientHandler u : users) {
             if (u.getUserName().equals(user.getUserName())) {
-                return false;
+                return "이미 사용 중인 닉네임입니다.";
             }
         }
         users.add(user);
@@ -42,7 +49,7 @@ class RoomManager {
         enter(user, lobby);
         sendRoomListToAll();
         user.send(Protocol.make(Protocol.INFO, "현재 접속자 " + users.size() + "명"));
-        return true;
+        return null;
     }
 
     /** 명단과 방에서 뺀다. 실제로 빠졌으면 true (같은 사용자를 두 번 정리해도 알림은 한 번만 간다). */
@@ -211,8 +218,17 @@ class RoomManager {
         user.send(roomListMessage());
     }
 
-    /** 서버를 끌 때 쓰는 접속자 목록 복사본 */
-    synchronized ArrayList<ClientHandler> usersCopy() {
+    /**
+     * 서버를 끌 때 부른다. 새 로그인을 막고, 접속자 모두에게 안내를 넣은 뒤 그것까지 보내면 닫게 한다.
+     * 정해진 시간 안에 못 보낸 사람을 바로 끊을 수 있도록 접속자 목록 복사본을 돌려준다.
+     */
+    synchronized ArrayList<ClientHandler> shutdown() {
+        closing = true;
+        for (ClientHandler u : users) {
+            u.send(Protocol.make(Protocol.INFO, "서버가 종료되어 연결이 끊어집니다."));
+            u.finish();
+        }
+        server.log("서버 종료 안내 보냄 (" + users.size() + "명)");
         return new ArrayList<>(users);
     }
 
@@ -252,6 +268,7 @@ class RoomManager {
     /**
      * 지금 방에서 빼고 남은 사람에게 LEAVE 와 새 참여자 목록을 보낸다.
      * 내가 마지막이었으면 방을 지운다 (로비는 안 지움). 방의 투표도 방과 같이 없어진다.
+     * 방이 남는데 내가 진행 중인 투표를 만든 사람이면, 그 투표를 끝낼 사람이 없어지므로 지금까지의 표로 끝낸다.
      */
     private void leaveCurrent(ClientHandler user) {
         Room room = user.getRoom();
@@ -266,6 +283,13 @@ class RoomManager {
             server.log("방 삭제: " + room.getName() + " (빈 방)");
         } else {
             room.sendAll(room.membersMessage(), null);
+            Vote vote = room.getVote();
+            if (vote != null && vote.isOpen() && vote.getCreator().equals(user.getUserName())) {
+                vote.close();
+                server.log("[" + room.getName() + "] 만든 사람이 나가서 투표 종료: " + vote.stateMessage());
+                room.sendAll(Protocol.make(Protocol.INFO, "투표를 만든 " + user.getUserName() + "님이 나가서 투표가 끝났습니다."), null);
+                room.sendAll(vote.stateMessage(), null);
+            }
         }
     }
 
