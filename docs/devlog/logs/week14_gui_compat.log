@@ -1,0 +1,237 @@
+# 오재우 13주차 투표 클라이언트(feat/client-vote, 2f94b3a) + 14주차 서버 연동 확인 (2026-12-14)
+# 재우님 테스트 test/jaejae/client/ClientVoteScenarioTest.java (실제 서버 + Swing 창 4개) 를 그대로 돌리면 77개 통과 후 243행에서 멈춘다.
+# 243행은 13주차 서버 동작(만든 사람이 나가도 투표가 안 닫힘)을 확인하는 줄이라, 14주차에 바꾼 동작과 다르다.
+# 레포 파일은 고치지 않고 레포 밖 복사본에서 그 부분만 새 동작(만든 사람이 나가면 CLOSED, 다시 들어와도 CLOSED, 새 투표를 만들어 이어서 확인)으로 바꿔 끝까지 돌렸다.
+# ClientUiScenarioTest 는 그대로 50/50 통과. 중간의 NullPointerException(CAccessibility)은 macOS 접근성 쪽 JDK 내부 메시지로 서버와 관계없다.
+
+===== 원본 ClientVoteScenarioTest =====
+PASS trim and field separators
+PASS invalid create input rejected: 질문은 1~50자이며 '|'를 사용할 수 없습니다.
+PASS invalid create input rejected: 질문은 1~50자이며 '|'를 사용할 수 없습니다.
+PASS invalid create input rejected: 질문은 1~50자이며 '|'를 사용할 수 없습니다.
+PASS invalid create input rejected: 질문은 1~50자이며 '|'를 사용할 수 없습니다.
+PASS invalid create input rejected: 선택지는 2~5개로 입력하세요.
+PASS invalid create input rejected: 선택지는 2~5개로 입력하세요.
+PASS invalid create input rejected: 선택지는 1~20자이며 '|'와 ':'를 사용할 수 없습니다.
+PASS invalid create input rejected: 같은 선택지가 두 번 있습니다.
+PASS invalid create input rejected: 선택지는 1~20자이며 '|'와 ':'를 사용할 수 없습니다.
+PASS invalid create input rejected: 선택지는 1~20자이며 '|'와 ':'를 사용할 수 없습니다.
+PASS invalid create input rejected: 선택지는 1~20자이며 '|'와 ':'를 사용할 수 없습니다.
+PASS 50/20 character and five option boundaries
+PASS creation stays pending without fake card
+PASS own creation acknowledged
+PASS VOTE alone never confirms own vote
+PASS other voter's aggregate keeps my choice
+PASS failure releases pending but retains state
+PASS closed permits new creation only
+PASS identical question/options after CLOSED is a new vote
+PASS malformed response preserves snapshot
+PASS malformed response preserves snapshot
+PASS malformed response preserves snapshot
+PASS competing creation waits for own failure
+PASS creation failure retains winning vote
+PASS reset clears all vote state
+PASS 생성자 login into lobby
+PASS 참여자 login into lobby
+PASS 다른방 login into lobby
+PASS 늦은입장 login into lobby
+PASS room approval 투표방
+PASS room approval 투표방
+PASS room approval 별도방
+PASS dialog starts with minimum two options
+PASS dialog caps options at five
+PASS dialog removal stops at two
+PASS invalid dialog input stays open with reason
+PASS invalid dialog does not create a vote
+PASS dialog request reaches real server
+PASS same room receives creation
+PASS other room and lobby isolated
+PASS open vote disables creation menu
+PASS noncreator end disabled
+PASS server rejects VOTE_CREATE|중복|가|나
+PASS server rejects VOTE_END
+PASS server rejects VOTE_CAST|0
+PASS wait for VOTED, no optimistic choice
+PASS VOTED confirms choice 2
+PASS aggregate reaches creator
+PASS server rejects VOTE_CAST|1
+PASS duplicate rejection keeps confirmed selection
+PASS wait for VOTED, no optimistic choice
+PASS VOTED confirms choice 1
+PASS room list still receives votes
+PASS return to conversation
+PASS room approval 투표방
+PASS late entry sees OPEN aggregate
+PASS failed room move finishes
+PASS failed move retains vote
+PASS room approval 로비
+PASS approved move clears old room vote
+PASS room approval 투표방
+PASS reentry restores VOTED
+PASS disconnect clears vote
+PASS server observes disconnect
+PASS same nickname reconnects
+PASS room approval 투표방
+PASS reconnect restores prior choice
+PASS cancel ending sends nothing
+PASS CLOSED propagated
+PASS server rejects VOTE_CAST|1
+PASS room approval 투표방
+PASS late entry sees CLOSED result
+PASS create acknowledged: 점심 메뉴
+PASS same text new vote resets old choice
+PASS concurrent clients converge with individual choices
+PASS room approval 로비
+Exception in thread "main" java.util.concurrent.ExecutionException: java.lang.AssertionError: creator departure does not close or transfer vote
+
+===== 14주차 동작에 맞춘 복사본 (97 PASS, 종료 코드 0) =====
+PASS trim and field separators
+PASS invalid create input rejected: 질문은 1~50자이며 '|'를 사용할 수 없습니다.
+PASS invalid create input rejected: 질문은 1~50자이며 '|'를 사용할 수 없습니다.
+PASS invalid create input rejected: 질문은 1~50자이며 '|'를 사용할 수 없습니다.
+PASS invalid create input rejected: 질문은 1~50자이며 '|'를 사용할 수 없습니다.
+PASS invalid create input rejected: 선택지는 2~5개로 입력하세요.
+PASS invalid create input rejected: 선택지는 2~5개로 입력하세요.
+PASS invalid create input rejected: 선택지는 1~20자이며 '|'와 ':'를 사용할 수 없습니다.
+PASS invalid create input rejected: 같은 선택지가 두 번 있습니다.
+PASS invalid create input rejected: 선택지는 1~20자이며 '|'와 ':'를 사용할 수 없습니다.
+PASS invalid create input rejected: 선택지는 1~20자이며 '|'와 ':'를 사용할 수 없습니다.
+PASS invalid create input rejected: 선택지는 1~20자이며 '|'와 ':'를 사용할 수 없습니다.
+PASS 50/20 character and five option boundaries
+PASS creation stays pending without fake card
+PASS own creation acknowledged
+PASS VOTE alone never confirms own vote
+PASS other voter's aggregate keeps my choice
+PASS failure releases pending but retains state
+PASS closed permits new creation only
+PASS identical question/options after CLOSED is a new vote
+PASS malformed response preserves snapshot
+PASS malformed response preserves snapshot
+PASS malformed response preserves snapshot
+PASS competing creation waits for own failure
+PASS creation failure retains winning vote
+PASS reset clears all vote state
+PASS 생성자 login into lobby
+PASS 참여자 login into lobby
+PASS 다른방 login into lobby
+PASS 늦은입장 login into lobby
+java.lang.NullPointerException: Cannot read field "key" because "accessibleBundle" is null
+PASS room approval 투표방
+PASS room approval 투표방
+PASS room approval 별도방
+PASS dialog starts with minimum two options
+PASS dialog caps options at five
+PASS dialog removal stops at two
+PASS invalid dialog input stays open with reason
+PASS invalid dialog does not create a vote
+PASS dialog request reaches real server
+PASS same room receives creation
+PASS other room and lobby isolated
+PASS open vote disables creation menu
+PASS noncreator end disabled
+PASS server rejects VOTE_CREATE|중복|가|나
+PASS server rejects VOTE_END
+PASS server rejects VOTE_CAST|0
+PASS wait for VOTED, no optimistic choice
+PASS VOTED confirms choice 2
+PASS aggregate reaches creator
+PASS server rejects VOTE_CAST|1
+PASS duplicate rejection keeps confirmed selection
+PASS wait for VOTED, no optimistic choice
+PASS VOTED confirms choice 1
+PASS room list still receives votes
+PASS return to conversation
+PASS room approval 투표방
+PASS late entry sees OPEN aggregate
+PASS failed room move finishes
+PASS failed move retains vote
+PASS room approval 로비
+PASS approved move clears old room vote
+PASS room approval 투표방
+PASS reentry restores VOTED
+PASS disconnect clears vote
+PASS server observes disconnect
+PASS same nickname reconnects
+PASS room approval 투표방
+PASS reconnect restores prior choice
+PASS cancel ending sends nothing
+PASS CLOSED propagated
+PASS server rejects VOTE_CAST|1
+PASS room approval 투표방
+PASS late entry sees CLOSED result
+PASS create acknowledged: 점심 메뉴
+PASS same text new vote resets old choice
+PASS concurrent clients converge with individual choices
+PASS room approval 로비
+PASS [14주 서버] creator departure closes vote with current counts
+PASS server rejects VOTE_END
+PASS create acknowledged: 로비 투표
+PASS independent room votes
+PASS room approval 투표방
+PASS [14주 서버] creator returns to closed vote
+PASS create acknowledged: 점심 메뉴 다시
+PASS radio + vote button sends 1-based number
+PASS chat and emoji still arrive
+PASS conversation log excludes votes
+PASS saved UTF-8 log matches current conversation
+PASS compact vote + emoji keeps composer inside window
+PASS compact retains eight emoji choices
+PASS server shutdown disconnects clients
+PASS server shutdown clears vote state
+PASS reconnect after server restart
+PASS restart has no stale vote
+PASS five long options and long question
+PASS long vote end action remains enabled and scrollable
+PASS 96 vote checks
+
+===== ClientUiScenarioTest (50 PASS) =====
+PASS initial window fits monitor work area
+PASS bundled Figma icon loads: back
+PASS bundled Figma icon loads: hashtag
+PASS bundled Figma icon loads: emoji
+PASS login uses writeUTF and configured endpoint
+PASS login opens room list
+PASS lobby leave disabled
+PASS current room selection opens conversation
+PASS current room selection sends no request
+PASS no optimistic duplicate message
+PASS chat request unchanged
+PASS own echo displayed/logged once
+PASS two chats and one emoji produce exactly three bubbles
+PASS back keeps room and socket
+PASS background receipt retained on reopening
+PASS original emoji identifier sent
+PASS foreign MEMBERS ignored
+PASS connection remains active
+PASS wait for approval before screen transition
+PASS pending move blocks sending
+PASS pending move retains history
+PASS selected room request
+PASS pending duplicate blocked
+PASS rejection retains room and log
+PASS rejection retains members
+PASS rejection restores controls
+PASS approval switches screen and clears previous history
+PASS matching MEMBERS fully replaces list
+PASS 500-character limit preserved
+PASS Enter sends exactly 500 characters
+PASS room creation request preserved
+PASS creation approval opens new room
+PASS explicit lobby menu sends ROOM_LEAVE
+PASS returned lobby disables leave
+PASS new messages follow at bottom
+PASS reading history preserves scroll position
+PASS compact composer retains usable width
+PASS compact input stays inside window
+PASS compact send button visible
+PASS compact emoji panel keeps all eight choices
+PASS room menu exposes save action
+PASS UTF-8 save exact current-room snapshot
+PASS members dialog opens
+PASS disconnect clears all room history
+PASS disconnect clears members
+PASS disconnect sends EXIT
+PASS reconnect opens fresh socket
+PASS old receiver close does not tear down reconnect
+PASS server disconnect permits reconnect
+PASS 49 UI/socket checks

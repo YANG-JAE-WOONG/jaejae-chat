@@ -39,7 +39,7 @@ Client (Swing) ── 메시지 입력 · 이모티콘 · 투표 참여 · 대�
 | 패키지 | 내용 | 담당 |
 |---|---|---|
 | `jaejae.common` | `Protocol` — 메시지 종류 상수, 만들기·자르기 | 함께 |
-| `jaejae.server` | `ChatServer`(접속 받기) · `ClientHandler`(사용자별 스레드) · `RoomManager`(접속자 · 방 목록 · 투표 처리) · `Room`(방 하나, 참여자) · `Vote`(방의 투표) | 양재웅 |
+| `jaejae.server` | `ChatServer`(접속 받기 · 종료) · `ClientHandler`(사용자별 읽기 스레드 + 보내기 스레드) · `RoomManager`(접속자 · 방 목록 · 투표 처리) · `Room`(방 하나, 참여자) · `Vote`(방의 투표) | 양재웅 |
 | `jaejae.client` | 로그인·채팅·방 화면, 수신 스레드 | 오재우 |
 
 메시지 형식은 [docs/PROTOCOL.md](docs/PROTOCOL.md) 에 있습니다. 서버와 클라이언트는 이 약속만 보고 각자 개발합니다.
@@ -54,6 +54,10 @@ cp -R src/jaejae/client/images bin/jaejae/client/    # PNG 리소스도 클래�
 java -cp bin jaejae.server.ChatServer 30000          # 서버
 java -cp bin jaejae.client.ChatClient                # 클라이언트 (여러 개 실행)
 ```
+
+서버를 끌 때는 서버 콘솔(Eclipse Console 창 또는 터미널)에 `quit` 를 입력합니다. 접속한 사람에게 종료 안내를 보낸 뒤 연결을 닫고 끝납니다.
+다른 컴퓨터에서 접속할 때는 서버 컴퓨터의 IP(Windows `ipconfig`, macOS 시스템 설정 > 네트워크)를 클라이언트 로그인 화면에 입력하고, 방화벽에서 Java 수신을 허용합니다.
+서버 로그의 `새 접속 (IP)` 로 어느 컴퓨터에서 들어왔는지 볼 수 있습니다.
 
 Windows PowerShell에서는 다음과 같이 컴파일하고 리소스를 복사합니다.
 
