@@ -75,6 +75,12 @@ public final class ClientUiScenarioTest {
                             "bundled Figma icon loads: " + asset);
                 }
                 capture("01-login");
+                for (String invalid : new String[]{"  ", "재|우", "가".repeat(13)}) {
+                    ((JTextField) field("nameField")).setText(invalid);
+                    call("connectToServer");
+                    check(field("socket") == null && ((JLabel) field("loginStatus")).getText().contains("닉네임"),
+                            "invalid nickname rejected before connecting");
+                }
                 ((JTextField) field("nameField")).setText("재우");
                 ((JTextField) field("portField")).setText("" + server.getLocalPort());
                 call("connectToServer"); return null;
@@ -145,10 +151,17 @@ public final class ClientUiScenarioTest {
                 edt(() -> {
                     check(view().isShowing() && !log().contains("안녕하세요!"), "approval switches screen and clears previous history");
                     check(((DefaultListModel<?>) field("memberModel")).size() == 3, "matching MEMBERS fully replaces list");
+                    for (String invalid : new String[]{"  ", "방:이름", "방|이름", "가".repeat(100)}) {
+                        ((JTextField) field("roomNameField")).setText(invalid);
+                        call("createRoom");
+                        check(!(Boolean) field("roomRequestPending") && ((JLabel) field("roomStatus")).getText().contains("방 이름"),
+                                "invalid room stays local");
+                    }
+                    ((JTextField) field("messageField")).setText("   "); call("sendChat");
                     ((JTextField) field("messageField")).setText("가".repeat(501)); call("sendChat"); return null;
                 });
                 try { input.readUTF(); throw new AssertionError("501-char request sent"); }
-                catch (SocketTimeoutException expected) { check(true, "500-character limit preserved"); }
+                catch (SocketTimeoutException expected) { check(true, "blank and overlong chat blocked"); }
                 edt(() -> {
                     ((JTextField) field("messageField")).setText("가".repeat(500));
                     ((JTextField) field("messageField")).postActionEvent(); return null;
@@ -216,6 +229,37 @@ public final class ClientUiScenarioTest {
             }
             waitFor(() -> !(Boolean) field("loggedIn"));
             check(edt(() -> ((JButton) field("connectButton")).isEnabled()), "server disconnect permits reconnect");
+            waitFor(() -> ((JLabel) field("loginStatus")).getText().contains("다시 접속"));
+            for (String reason : new String[]{"이미 사용 중인 닉네임입니다.", "서버가 종료 중입니다."}) {
+                edt(() -> { call("connectToServer"); return null; });
+                try (Socket peer = server.accept()) {
+                    peer.setSoTimeout(3000);
+                    new DataInputStream(peer.getInputStream()).readUTF();
+                    new DataOutputStream(peer.getOutputStream()).writeUTF("LOGIN_FAIL|" + reason);
+                }
+                waitFor(() -> field("socket") == null);
+                check(edt(() -> ((JLabel) field("loginStatus")).getText().equals(reason)),
+                        "login rejection survives EOF: " + reason);
+            }
+            String shutdown = "서버가 종료되어 연결이 끊어집니다.";
+            for (boolean announced : new boolean[]{true, false}) {
+                edt(() -> { call("connectToServer"); return null; });
+                try (Socket peer = server.accept()) {
+                    peer.setSoTimeout(3000);
+                    new DataInputStream(peer.getInputStream()).readUTF();
+                    DataOutputStream output = new DataOutputStream(peer.getOutputStream());
+                    output.writeUTF("LOGIN_OK|재우");
+                    output.writeUTF("ROOM_JOINED|로비");
+                    if (announced) output.writeUTF("INFO|" + shutdown);
+                    output.writeUTF("CHAT|재우|확인");
+                    waitFor(() -> log().contains("확인"));
+                    check(edt(() -> messageCount() == 1), "no duplicate shutdown bubble");
+                }
+                waitFor(() -> field("socket") == null);
+                String expected = announced ? shutdown : "서버 연결이 끊겼습니다. 다시 접속하세요.";
+                check(edt(() -> ((JLabel) field("loginStatus")).getText().equals(expected)),
+                        "shutdown notice scoped to current socket: " + announced);
+            }
         } finally {
             if (client != null) edt(() -> { call("disconnect"); client.dispose(); return null; });
         }
