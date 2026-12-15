@@ -56,7 +56,7 @@ public final class ClientVoteScenarioTest {
     }
     private static void create(ChatClient c, String question) throws Exception {
         edt(() -> { call(c, "createVote", new Class<?>[]{String.class}, VoteState.createMessage(question, List.of("첫째", "둘째"))); return null; });
-        waitFor(() -> state(c).current != null && state(c).current.question().equals(question)
+        waitFor(() -> state(c).current != null && state(c).current.open() && state(c).current.question().equals(question)
                 && state(c).pending == VoteState.Pending.NONE, "create acknowledged: " + question);
     }
     private static void raw(ChatClient c, String message) throws Exception {
@@ -75,6 +75,38 @@ public final class ClientVoteScenarioTest {
             return null;
         });
         waitFor(() -> state(c).myChoice == number && state(c).pending == VoteState.Pending.NONE, "VOTED confirms choice " + number);
+    }
+    private static String status(ChatClient c) throws Exception {
+        return ((JLabel) field(c, "loginStatus")).getText();
+    }
+    private static boolean hasRoom(ChatClient c, String name) throws Exception {
+        DefaultListModel<?> rooms = (DefaultListModel<?>) field(c, "roomModel");
+        for (int i = 0; i < rooms.size(); i++)
+            if (((ChatClient.RoomItem) rooms.get(i)).name.equals(name)) return true;
+        return false;
+    }
+    private static void autoClosed(ChatClient c, String creator, int total, int choice) throws Exception {
+        waitFor(() -> {
+            VoteState s = state(c);
+            ConversationView view = (ConversationView) field(c, "chatView");
+            List<?> messages = (List<?>) field(view.timeline, "messages");
+            return s.current != null && !s.current.open() && s.current.creator().equals(creator)
+                    && s.current.total() == total && s.myChoice == choice && s.canCreate()
+                    && messages.stream().map(MessageBubble.class::cast).anyMatch(m -> m.notice
+                        && m.body.contains("투표를 만든 " + creator + "님이 나가서 투표가 끝났습니다."));
+        }, creator + " departure shows notice and final tally " + total + ", choice " + choice);
+        edt(() -> {
+            VotePanel p = ((ConversationView) field(c, "chatView")).votePanel;
+            check(((JTextArea) field(p, "heading")).getText().contains("최종 결과")
+                    && !p.cast.isEnabled() && !p.end.isEnabled()
+                    && ((JButton) field(c, "createVoteButton")).isEnabled(), "closed controls allow only creation");
+            JPanel rows = (JPanel) field(p, "choices");
+            for (int i = 0; i < rows.getComponentCount(); i++) {
+                JRadioButton radio = (JRadioButton) ((JPanel) rows.getComponent(i)).getComponent(0);
+                check(!radio.isEnabled() && radio.isSelected() == (choice == i + 1), "closed choice " + (i + 1));
+            }
+            return null;
+        });
     }
     private static void expectInvalid(String question, List<String> options) {
         try { VoteState.createMessage(question, options); throw new AssertionError("invalid input accepted"); }
@@ -135,15 +167,16 @@ public final class ClientVoteScenarioTest {
     private static void modal(ChatClient owner, String title, String method, DialogAction action) throws Exception {
         edt(() -> {
             java.util.concurrent.atomic.AtomicReference<Throwable> failure = new java.util.concurrent.atomic.AtomicReference<>();
-            Timer timer = new Timer(180, e -> {
+            Timer timer = new Timer(50, e -> {
                 for (Window window : owner.getOwnedWindows()) {
                     if (window instanceof JDialog dialog && dialog.isShowing() && dialog.getTitle().equals(title)) {
+                        ((Timer) e.getSource()).stop();
                         try { action.run(dialog); }
                         catch (Throwable ex) { failure.set(ex); dialog.dispose(); }
                     }
                 }
             });
-            timer.setRepeats(false); timer.start();
+            timer.start();
             try { call(owner, method); }
             finally { timer.stop(); }
             if (failure.get() != null) throw new AssertionError("dialog automation", failure.get());
@@ -181,6 +214,45 @@ public final class ClientVoteScenarioTest {
         waitFor(() -> state(owner).current != null && state(owner).current.question().equals("점심 메뉴"), "dialog request reaches real server");
     }
 
+    private static void requestRaces(ChatClient a, ChatClient b) throws Exception {
+        create(a, "경합");
+        waitFor(() -> state(b).canCast(), "ready to race cast against departure");
+        // 한 EDT 작업 안에서 보내 수신 콜백이 실행되기 전에 요청 대기를 확인한다.
+        edt(() -> {
+            call(b, "castVote", new Class<?>[]{int.class}, 1);
+            call(a, "requestRoomChange", new Class<?>[]{String.class}, "ROOM_CREATE|임시");
+            check(state(b).pending == VoteState.Pending.CAST, "cast pending during creator move");
+            return null;
+        });
+        waitFor(() -> field(a, "currentRoom").equals("임시") && hasRoom(b, "임시")
+                && state(b).canCreate() && ((JButton) field(b, "createVoteButton")).isEnabled(),
+                "cast resolved after automatic close");
+        edt(() -> {
+            VoteState s = state(b);
+            check((s.current.total() == 1 && s.myChoice == 1) || (s.current.total() == 0 && s.myChoice == 0),
+                    "only accepted cast counted");
+            call(a, "createVote", new Class<?>[]{String.class}, "VOTE_CREATE|이동|가|나");
+            check(state(a).pending == VoteState.Pending.CREATE, "creation pending before room change");
+            call(a, "requestRoomChange", new Class<?>[]{String.class}, "ROOM_JOIN|투표방");
+            return null;
+        });
+        waitFor(() -> !hasRoom(b, "임시") && hasRoom(b, "로비") && field(a, "currentRoom").equals("투표방")
+                && state(a).current != null && state(a).current.question().equals("경합")
+                && state(a).canCreate() && state(a).myChoice == 0, "empty room removed, lobby retained, creation cleared");
+        create(b, "경합");
+        waitFor(() -> state(a).canCast() && state(b).myChoice == 0, "new vote resets racing choice");
+        edt(() -> {
+            call(b, "endVote");
+            check(state(b).pending == VoteState.Pending.END, "end pending before move");
+            call(b, "requestRoomChange", new Class<?>[]{String.class}, "ROOM_LEAVE");
+            return null;
+        });
+        waitFor(() -> field(b, "currentRoom").equals("로비") && state(b).current != null
+                && state(b).current.question().equals("로비 투표") && state(b).canCreate()
+                && state(a).canCreate() && ((JButton) field(b, "createVoteButton")).isEnabled(),
+                "end and move release controls in both rooms");
+    }
+
     public static void main(String[] args) throws Exception {
         Files.createDirectories(Path.of("out/vote-check"));
         edt(() -> { UiTheme.install(); return null; });
@@ -191,6 +263,16 @@ public final class ClientVoteScenarioTest {
             ChatClient a = connect("생성자", port), b = connect("참여자", port), c = connect("다른방", port), d = connect("늦은입장", port);
             move(a, "ROOM_CREATE|투표방", "투표방"); move(b, "ROOM_JOIN|투표방", "투표방");
             move(c, "ROOM_CREATE|별도방", "별도방");
+            raw(a, "CHAT|방한정"); raw(a, "EMOJI|smile");
+            waitFor(() -> ((ConversationLog) field(b, "conversation")).snapshot().contains("[이모티콘: smile]")
+                    && ((ConversationLog) field(b, "conversation")).snapshot().contains("방한정"), "room receives chat and emoji");
+            raw(c, "CHAT|확인");
+            waitFor(() -> ((ConversationLog) field(c, "conversation")).snapshot().contains("확인"), "other room echo");
+            edt(() -> {
+                String other = ((ConversationLog) field(c, "conversation")).snapshot();
+                check(!other.contains("방한정") && !other.contains("smile"), "chat and emoji isolated");
+                return null;
+            });
             createThroughDialog(a);
             waitFor(() -> state(b).current != null, "same room receives creation");
             edt(() -> { check(state(c).current == null && state(d).current == null, "other room and lobby isolated");
@@ -218,6 +300,7 @@ public final class ClientVoteScenarioTest {
             waitFor(() -> state(b).myChoice == 2, "reentry restores VOTED");
             edt(() -> { call(b, "disconnect"); check(state(b).current == null, "disconnect clears vote"); return null; });
             waitFor(() -> ((DefaultListModel<?>) field(a, "memberModel")).size() == 2, "server observes disconnect");
+            waitFor(() -> state(a).current.open() && state(a).current.total() == 2, "noncreator exit preserves vote");
             edt(() -> { call(b, "connectToServer"); return null; });
             waitFor(() -> field(b, "currentRoom").equals("로비"), "same nickname reconnects");
             move(b, "ROOM_JOIN|투표방", "투표방"); waitFor(() -> state(b).myChoice == 2, "reconnect restores prior choice");
@@ -237,15 +320,22 @@ public final class ClientVoteScenarioTest {
                 call(d, "castVote", new Class<?>[]{int.class}, 1);
                 return null;
             });
-            waitFor(() -> state(a).current.total() == 3 && state(b).myChoice == 1 && state(c).myChoice == 2 && state(d).myChoice == 1,
+            waitFor(() -> state(a).current.total() == 3 && state(a).current.equals(state(b).current)
+                    && state(a).current.equals(state(c).current) && state(a).current.equals(state(d).current)
+                    && state(b).myChoice == 1 && state(c).myChoice == 2 && state(d).myChoice == 1,
                     "concurrent clients converge with individual choices");
             move(a, "ROOM_LEAVE", "로비");
-            edt(() -> { check(state(b).current.open() && state(b).current.total() == 3, "creator departure does not close or transfer vote"); return null; });
-            refused(b, "VOTE_END", "투표를 만든 사람만 끝낼 수 있습니다.");
+            autoClosed(b, "생성자", 3, 1);
+            autoClosed(c, "생성자", 3, 2);
+            refused(b, "VOTE_END", "진행 중인 투표가 없습니다.");
             create(a, "로비 투표");
             edt(() -> { check(state(b).current.question().equals("점심 메뉴"), "independent room votes"); return null; });
             move(a, "ROOM_JOIN|투표방", "투표방");
-            waitFor(() -> state(a).current != null && state(a).current.question().equals("점심 메뉴"), "creator returns to original vote");
+            waitFor(() -> state(a).current != null && !state(a).current.open() && state(a).current.total() == 3
+                    && state(a).current.question().equals("점심 메뉴"), "creator returns to closed vote");
+            create(b, "점심 메뉴");
+            waitFor(() -> state(a).canCast() && state(b).myChoice == 0 && state(c).canCast()
+                    && state(a).current.creator().equals("참여자"), "remaining member creates fresh vote with no stale choice");
             // 실제 투표 버튼: 라디오 2번을 누른 뒤 전송.
             edt(() -> {
                 VotePanel panel = ((ConversationView) field(a, "chatView")).votePanel;
@@ -253,7 +343,7 @@ public final class ClientVoteScenarioTest {
                 ((JRadioButton) ((JPanel) rows.getComponent(1)).getComponent(0)).doClick();
                 panel.cast.doClick(); return null;
             });
-            waitFor(() -> state(a).myChoice == 2 && state(b).current.total() == 4, "radio + vote button sends 1-based number");
+            waitFor(() -> state(a).myChoice == 2 && state(b).current.total() == 1, "radio + vote button sends 1-based number");
             raw(a, "CHAT|투표 중에도 채팅"); raw(b, "EMOJI|smile");
             waitFor(() -> ((ConversationLog) field(a, "conversation")).snapshot().contains("[이모티콘: smile]"), "chat and emoji still arrive");
             edt(() -> {
@@ -266,16 +356,41 @@ public final class ClientVoteScenarioTest {
             });
             capture(a, "vote-desktop");
             edt(() -> { a.setSize(340, 480); ((ConversationView) field(a, "chatView")).emojiToggle.doClick(); return null; });
-            edt(() -> null); capture(a, "vote-compact");
+            waitFor(() -> {
+                ConversationView view = (ConversationView) field(a, "chatView");
+                JScrollPane scroll = (JScrollPane) field(view, "voteScroll");
+                return a.getWidth() == 340 && a.getHeight() == 480 && scroll.isShowing()
+                        && scroll.getViewport().getHeight() >= 70 && view.timeline.getViewport().getHeight() >= 55
+                        && scroll.getVerticalScrollBar().isShowing();
+            }, "compact vote and chat both visible and vote scrollable");
+            capture(a, "vote-compact");
             edt(() -> {
                 JTextField input = (JTextField) field(a, "messageField");
                 Rectangle bounds = SwingUtilities.convertRectangle(input.getParent(), input.getBounds(), a.getContentPane());
                 check(input.getWidth() > 40 && bounds.y + bounds.height <= a.getContentPane().getHeight(), "compact vote + emoji keeps composer inside window");
                 check(((JButton[]) field(a, "emojiButtons"))[7].isShowing(), "compact retains eight emoji choices"); return null;
             });
+            // EXIT 없이 송신을 끊고, 서버의 연결 정리와 남은 사용자의 렌더링까지 확인한다.
+            edt(() -> { ((java.net.Socket) field(b, "socket")).shutdownOutput(); return null; });
+            autoClosed(a, "참여자", 1, 2);
+            waitFor(() -> field(b, "socket") == null && status(b).contains("다시 접속"), "abrupt close without INFO");
+            edt(() -> { call(b, "connectToServer"); return null; });
+            waitFor(() -> field(b, "currentRoom").equals("로비") && state(b).current != null
+                    && !state(b).current.open(), "empty lobby retained closed vote after reconnect");
+            move(b, "ROOM_JOIN|투표방", "투표방");
+            create(d, "정상 종료");
+            waitFor(() -> state(a).canCast(), "new vote before normal EXIT");
+            edt(() -> { call(d, "disconnect"); return null; });
+            autoClosed(a, "늦은입장", 0, 0);
+            requestRaces(a, b);
             server.stop();
             waitFor(() -> !(Boolean) field(a, "loggedIn") && !(Boolean) field(b, "loggedIn"), "server shutdown disconnects clients");
-            edt(() -> { check(state(a).current == null && state(b).myChoice == 0, "server shutdown clears vote state"); return null; });
+            waitFor(() -> status(a).equals("서버가 종료되어 연결이 끊어집니다.") && status(b).equals(status(a))
+                    && status(c).equals(status(a)), "shutdown reason retained across screens");
+            edt(() -> { check(state(a).current == null && state(b).myChoice == 0
+                    && state(a).pending == VoteState.Pending.NONE && !(Boolean) field(a, "roomRequestPending")
+                    && ((DefaultListModel<?>) field(a, "memberModel")).isEmpty()
+                    && field(a, "currentRoom").equals(""), "server shutdown clears session"); return null; });
             server = new ChatServer(port); server.start();
             edt(() -> { call(a, "connectToServer"); return null; });
             waitFor(() -> field(a, "currentRoom").equals("로비"), "reconnect after server restart");

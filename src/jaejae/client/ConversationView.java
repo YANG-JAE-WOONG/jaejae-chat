@@ -54,8 +54,9 @@ final class ConversationView extends JPanel {
         UiTheme.scroll(voteScroll); voteScroll.setBorder(null);
         voteScroll.getViewport().setBackground(Color.WHITE);
         voteScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
-        voteScroll.setMinimumSize(new Dimension(0, 0));
-        timeline.setMinimumSize(new Dimension(0, 0));
+        // 최소 창에서 이모티콘을 펼쳐도 두 스크롤 영역이 모두 남도록 한다.
+        voteScroll.setMinimumSize(new Dimension(0, 76));
+        timeline.setMinimumSize(new Dimension(0, 64));
         body = new JSplitPane(JSplitPane.VERTICAL_SPLIT, voteScroll, timeline);
         body.setBorder(null); body.setResizeWeight(0.5); body.setContinuousLayout(true);
         voteScroll.setVisible(false); body.setDividerSize(0); body.setDividerLocation(0);

@@ -47,6 +47,8 @@ public class ChatClient extends JFrame implements ActionListener {
 
     // 화면과 아래 연결 상태는 EDT에서만 변경한다.
     private Socket socket;
+    private static final String SERVER_SHUTDOWN = "서버가 종료되어 연결이 끊어집니다.";
+    private boolean shutdownAnnounced;
     private DataInputStream in;
     private DataOutputStream out;
     private boolean loggedIn;
@@ -307,9 +309,7 @@ public class ChatClient extends JFrame implements ActionListener {
             } catch (IOException e) {
                 SwingUtilities.invokeLater(() -> {
                     if (socket != connection) return;
-                    cleanup(false);
-                    showLoginPanel();
-                    loginStatus.setText("서버 연결이 끊겼습니다. 다시 접속하세요.");
+                    connectionLost("서버 연결이 끊겼습니다. 다시 접속하세요.");
                 });
             }
         }, "chat-receiver");
@@ -369,7 +369,10 @@ public class ChatClient extends JFrame implements ActionListener {
                 if (loggedIn) appendText("[알림] " + fields[1] + "님이 퇴장했습니다.");
                 break;
             case Protocol.INFO:
-                if (loggedIn) appendText("[안내] " + fields[1]);
+                if (!loggedIn) return;
+                // v0.5 종료 안내는 곧 지워질 대화창 대신 연결 종료 후 로그인 화면에 한 번 표시한다.
+                if (SERVER_SHUTDOWN.equals(fields[1])) shutdownAnnounced = true;
+                else appendText("[안내] " + fields[1]);
                 break;
             case Protocol.ROOM_JOINED:
                 if (!loggedIn) return;
@@ -449,9 +452,7 @@ public class ChatClient extends JFrame implements ActionListener {
             out.flush();
             return true;
         } catch (IOException e) {
-            cleanup(false);
-            showLoginPanel();
-            loginStatus.setText("전송 실패: 서버 연결이 끊겼습니다. 다시 접속하세요.");
+            connectionLost("전송 실패: 서버 연결이 끊겼습니다. 다시 접속하세요.");
             return false;
         }
     }
@@ -532,6 +533,13 @@ public class ChatClient extends JFrame implements ActionListener {
         sendMessage(message);
     }
 
+    private void connectionLost(String fallback) {
+        String reason = shutdownAnnounced ? SERVER_SHUTDOWN : fallback;
+        cleanup(false);
+        showLoginPanel();
+        loginStatus.setText(reason);
+    }
+
     /** 정상 종료에는 EXIT를 보내고, 실패/연결 끊김에는 자원만 정리한다. */
     private void cleanup(boolean sendExit) {
         if (sendExit && loggedIn && out != null) {
@@ -541,6 +549,7 @@ public class ChatClient extends JFrame implements ActionListener {
             } catch (IOException ignored) { }
         }
         loggedIn = false;
+        shutdownAnnounced = false;
         nickname = "";
         currentRoom = "";
         roomRequestPending = false;

@@ -1,13 +1,8 @@
-# 13주차 투표 클라이언트
+# 투표 클라이언트 v0.5
 
 ## 기준과 통합
 
-- 작업 브랜치: `feat/client-vote` (upstream 없음).
-- 서버 기준: `origin/feat/server-vote`, `7c9ff938c7c96727e727bf53860944a78edba5cb`.
-- 세로형 UI 기준: `origin/feat/client-ui`, `ebbe61d7cea598c6d22730b2f788d55be6f70a20`.
-- 로컬 병합 커밋: `0bda458`. 서버 기준으로 브랜치를 만든 후 UI 브랜치를 merge했다. 두 완료 커밋을 모두 포함한다.
-- 서버·Protocol·전송 형식은 변경하지 않았다. 로비 자동 입장, 로비로 나가기와 목록 화면 이동을 그대로 유지한다.
-- 구현 변경은 로컬 미커밋 상태로 둔다. push와 PR은 하지 않는다.
+`feat/client-final`은 `origin/feat/server-final`의 `a6fdfe1`에서 시작했다. 이 커밋은 13주차 서버와 세로형 UI(`ebbe61d`)의 병합 이력(`0bda458`)과 투표 클라이언트(`2f94b3a`)를 포함한다. 최종 클라이언트 작업에서 서버와 Protocol.java는 유지했다.
 
 ## 사용
 
@@ -58,35 +53,40 @@ S → C: VOTE_FAIL|이유
 
 서버가 보낸 전체 상태를 파싱한 뒤 교체한다. 같은 투표의 집계 변경은 내 선택을 유지한다. CLOSED 다음 OPEN, 생성자·질문·선택지 변경, 표가 있던 투표가 OPEN 0표로 바뀌는 경우 새 투표로 처리한다. 특히 동일한 질문·선택지로 다시 만들더라도 CLOSED → OPEN 순서로 내 선택을 초기화한다. `generation`은 모달 창의 오래된 입력을 보내지 않기 위한 클라이언트 내부 번호이며 서버의 투표 ID가 아니다.
 
-서버는 방 입장·투표 처리와 전송을 RoomManager 락 안에서 순서대로 수행한다. 클라이언트도 같은 소켓의 응답을 EDT에 순서대로 전달한다. 방 이동 요청 중에는 새 투표 요청을 막되 기존 방의 수신은 계속 처리하고, ROOM_JOINED 승인 때 이전 방 투표를 초기화한다. ROOM_FAIL에서는 유지한다. 목록 버튼은 실제 방 이동이 아니므로 투표 수신·상태를 유지한다. 연결 정리 때 모든 투표 상태를 비우며 기존 소켓 동일성 검사를 유지한다.
+서버는 RoomManager 락 안에서 방 입장과 투표를 처리하고 응답을 사용자별 대기 목록에 넣는다. 각 전송 스레드가 그 순서대로 보낸다. 클라이언트도 같은 소켓의 응답을 EDT에 순서대로 전달한다. 방 이동 요청 중에는 새 투표 요청을 막되 기존 방의 수신은 계속 처리하고, ROOM_JOINED 승인 때 이전 방 투표를 초기화한다. ROOM_FAIL에서는 유지한다. 목록 버튼은 실제 방 이동이 아니므로 투표 수신·상태를 유지한다. 연결 정리 때 모든 투표 상태를 비우며 기존 소켓 동일성 검사를 유지한다.
 
-생성자가 나가도 자동 종료·권한 이전을 하지 않는다. 같은 닉네임으로 다시 들어오면 종료할 수 있다. 투표 기록은 서버 메모리와 닉네임에 종속된다. 일반 방이 비어 삭제되거나 서버가 재시작되면 복원되지 않으며, 로비는 비어도 삭제되지 않는다. 다른 닉네임은 다른 사용자로 취급된다.
+생성자가 다른 방이나 로비로 이동하거나 연결이 끊어지면 남은 참여자는 `LEAVE → MEMBERS → INFO → VOTE|CLOSED` 순서로 받는다. 최종 표 수와 확정된 본인 선택은 유지된다. 생성자가 돌아와도 결과는 닫힌 상태다. 누구나 새 투표를 만들 수 있고, 일반 참여자가 나가는 경우에는 진행 중인 투표가 유지된다. 빈 일반 방은 투표와 함께 삭제된다. 로비는 비어도 유지된다. 서버를 다시 시작하면 이전 기록은 사라진다.
+
+서버 콘솔에서 `quit`를 입력하면 종료 안내를 현재 연결에만 기억했다가 로그인 화면에 한 번 표시한다. 안내 없이 끊기면 일반 재접속 문구를 표시한다. 로그인 거부 시에는 서버의 거부 사유를 표시한다.
 
 ## 검증과 실행
 
+프로젝트 루트에서 JDK 21과 그래픽 데스크톱을 사용한다. 각 명령의 종료 코드와 마지막 요약을 확인한다. GUI 테스트의 캡처와 저장 파일은 실행 디렉터리 아래 `out/`에 생성된다.
+
 ```powershell
-javac -encoding UTF-8 -d out/vote-check (Get-ChildItem src,test -Recurse -Filter *.java).FullName
-Copy-Item -Recurse -Force src/jaejae/client/images out/vote-check/jaejae/client/
-java -cp out/vote-check jaejae.client.ClientUiScenarioTest
-java -cp out/vote-check jaejae.test.ServerScenarioTest
-java -cp out/vote-check jaejae.client.ClientVoteScenarioTest
+$dir = 'out/final-check'
+New-Item -ItemType Directory -Force "$dir/classes" | Out-Null
+javac --release 21 -encoding UTF-8 -d "$dir/classes" (Get-ChildItem src,test -Recurse -Filter *.java).FullName
+Copy-Item -Recurse -Force src/jaejae/client/images "$dir/classes/jaejae/client/"
+Push-Location $dir
+try {
+    java -cp classes jaejae.test.ServerScenarioTest
+    java -cp classes jaejae.client.ClientUiScenarioTest
+    java -cp classes jaejae.client.ClientVoteScenarioTest
+    java -cp classes jaejae.test.SlowReaderExperiment 3000
+} finally { Pop-Location }
 ```
 
-그래픽 데스크톱이 필요하다. 테스트는 로컬 임시 포트의 실제 `ChatServer`와 Swing 클라이언트를 사용한다. 외부 배포 서버에 접속하지 않는다. 로그·캡처·저장 검증 파일은 Git 제외 위치인 `out/vote-check/`에 둔다.
-
-- 통합 직후: Java 21 컴파일, 기존 UI/소켓 49개, 서버 123개 통과.
-- 구현 후: 투표 95개 및 기존 UI/소켓 49개 통과. 서버/Protocol은 통합 이후 변경하지 않았다.
-- 투표 검증: 생성 입력 경계·구분자·중복, 생성 대기, 실제 입력창의 추가·삭제·오류, 실제 종료 확인 취소/승인, 한 방 한 투표, 1부터 시작하는 선택, 집계와 VOTED 분리, 중복/비생성자/종료 후 요청 거부, 동일 질문의 새 투표, 진행/종료 후 늦은 입장, 재입장/재접속 선택 복원, 방 분리, 목록 수신, 이동 실패 유지, 다중 클라이언트 투표, 생성자 퇴장 유지, 서버 재시작, 채팅/이모티콘 저장 범위.
-- 화면 캡처: 기본 크기, 340×480에서 투표+이모티콘, 긴 질문/5개 선택지. 기존 UI 테스트는 긴 메시지·스크롤·참여자·저장·이전 연결 종료 무시를 다시 확인한다.
-- 확인하지 않은 것: Eclipse 내부 실행, 서로 다른 물리 PC/네트워크, 모든 모니터 배율, 사람의 파일 선택기 조작. 서버 123개 테스트에는 동시 투표/입장 검증이 포함되어 있다.
+UI 테스트는 로컬 모의 서버로 응답 순서와 오류 처리를 확인한다. 투표 테스트는 실제 ChatServer와 Swing 창 4개를 사용한다. 느린 클라이언트 실험은 멈춤 횟수와 함께 대기열 초과로 끊긴 사용자 이름도 확인한다. 실제 PC 두 대에서의 시연은 [README](../README.md)의 시연 순서를 따른다.
 
 ## Eclipse 수동 확인
 
 1. F5 → Project → Clean. Java 21/UTF-8과 이미지 리소스 복사를 확인한다.
-2. ChatServer와 닉네임이 다른 ChatClient 3개 이상을 실행한다. 두 개는 같은 방, 하나는 다른 방에 둔다.
+2. ChatServer와 닉네임이 다른 ChatClient 4개 이상을 실행한다. 세 개는 같은 방, 하나는 다른 방에 둔다.
 3. 메뉴 → 투표 만들기. 빈 값·중복·구분자 오류와 선택지 2~5개 조절을 확인한다.
 4. 선택 후 투표하기. 같은 방 집계와 본인 선택이 갱신되고 다른 방에는 보이지 않는지 확인한다.
-5. 목록 화면에서 상대가 투표한 뒤 돌아온다. 로비 이동·재입장, 접속 종료·같은 닉네임 재입장 후에도 선택이 복원되는지 확인한다. 방에는 다른 사용자를 남겨 둔다.
+5. 일반 참여자가 목록 화면을 보는 동안 상대가 투표한 뒤 돌아온다. 일반 참여자의 로비 이동·재입장, 접속 종료·같은 닉네임 재입장 후에도 선택이 복원되는지 확인한다. 방에는 다른 사용자를 남겨 둔다.
 6. 생성자의 종료 확인에서 취소/승인을 각각 확인한다. 종료 후 늦게 입장하고, 같은 질문으로 새 투표도 만든다.
 7. 340×480에서 투표 스크롤과 구분선 크기 조절, 이모티콘·입력창·긴 메시지를 확인한다.
-8. 대화를 저장해 투표가 저장되지 않는지 확인한다. 서버를 종료·재실행하고 재접속한다.
+8. 대화를 저장해 투표와 안내가 제외되는지 확인한다. 생성자가 로비로 나가면 안내와 최종 결과가 보이고 재입장해도 종료 상태가 유지되는지 확인한다.
+9. 남은 참여자가 새 투표를 만든 뒤 그 창을 강제 종료한다. 다른 창에서 자동 종료를 확인한다. 서버에서 `quit`를 입력하고 로그인 화면 안내와 서버 재시작 후 재접속을 확인한다.
