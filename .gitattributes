@@ -21,3 +21,7 @@
 /CONTRIBUTING.md        export-ignore
 /.gitignore             export-ignore
 /.gitattributes         export-ignore
+# 테스트·실험 코드는 개발 중 확인용이라 제출 압축본에서 뺀다 (11/18, 수업에서 다루지 않은 문법 포함)
+/test                   export-ignore
+/test/**                export-ignore
+/docs/CLIENT_GUIDE.md   export-ignore

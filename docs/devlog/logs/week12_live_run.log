@@ -1,0 +1,153 @@
+# 12주차 실제 실행: 서버 1 + 콘솔 클라이언트(TestClient) 4, 각각 별도 프로세스 (2026-11-23 18:28)
+# 방 2개(스터디: 재웅·재우, 게임: 민수·지수)에서 이모티콘, 투표(만들기·투표·중복 거부·만든 사람만 종료), 지수 강제 종료(kill -9), 재우 방 나가기
+
+===== 서버 =====
+[서버] 서버 시작 (포트 30228)
+[서버] 새 접속
+[서버] 새 접속
+[서버] 새 접속
+[서버] 새 접속
+[서버] 입장: 재우 (현재 1명)
+[서버] 입장: 지수 (현재 2명)
+[서버] 입장: 재웅 (현재 3명)
+[서버] 입장: 민수 (현재 4명)
+[서버] 방 생성: 스터디 (재웅)
+[서버] 방 생성: 게임 (민수)
+[서버] [스터디] 재웅 이모티콘 smile
+[서버] [게임] 지수 이모티콘 good
+[서버] [스터디] 투표 시작: 발표 연습 언제 할까요? (재웅)
+[서버] [스터디] 재우 투표 2번
+[서버] [스터디] 재웅 투표 2번
+[서버] [스터디] 투표 종료: VOTE|CLOSED|재웅|발표 연습 언제 할까요?|월요일:0|화요일:2
+[서버] [게임] 투표 시작: 게임방 투표 (민수)
+[서버] [게임] 지수 투표 1번
+[서버] 지수 연결 끊김 (EOFException)
+[서버] 퇴장: 지수 (현재 3명)
+[서버] 민수 나가기 요청
+[서버] 방 삭제: 게임 (빈 방)
+[서버] 퇴장: 민수 (현재 2명)
+[서버] 재웅 나가기 요청
+[서버] 방 삭제: 스터디 (빈 방)
+[서버] 퇴장: 재웅 (현재 1명)
+[서버] 재우 나가기 요청
+[서버] 퇴장: 재우 (현재 0명)
+
+===== 재웅 =====
+← LOGIN_OK|재웅
+← ROOM_JOINED|로비
+← MEMBERS|로비|재우|지수|재웅
+← ROOM_LIST|로비:3
+← INFO|현재 접속자 3명
+← ENTER|민수
+← MEMBERS|로비|재우|지수|재웅|민수
+← ROOM_LIST|로비:4
+← ROOM_JOINED|스터디
+← MEMBERS|스터디|재웅
+← ROOM_LIST|로비:3|스터디:1
+← ENTER|재우
+← MEMBERS|스터디|재웅|재우
+← ROOM_LIST|로비:2|스터디:2
+← ROOM_LIST|로비:1|스터디:2|게임:1
+← ROOM_LIST|로비:0|스터디:2|게임:2
+← EMOJI|재웅|smile
+← VOTE|OPEN|재웅|발표 연습 언제 할까요?|월요일:0|화요일:0
+← VOTE|OPEN|재웅|발표 연습 언제 할까요?|월요일:0|화요일:1
+← VOTE|OPEN|재웅|발표 연습 언제 할까요?|월요일:0|화요일:2
+← VOTE|CLOSED|재웅|발표 연습 언제 할까요?|월요일:0|화요일:2
+← ROOM_LIST|로비:0|스터디:2|게임:1
+← LEAVE|재우
+← MEMBERS|스터디|재웅
+← ROOM_LIST|로비:1|스터디:1|게임:1
+← ROOM_LIST|로비:1|스터디:1
+
+===== 재우 =====
+← LOGIN_OK|재우
+← ROOM_JOINED|로비
+← MEMBERS|로비|재우
+← ROOM_LIST|로비:1
+← INFO|현재 접속자 1명
+← ENTER|지수
+← MEMBERS|로비|재우|지수
+← ROOM_LIST|로비:2
+← ENTER|재웅
+← MEMBERS|로비|재우|지수|재웅
+← ROOM_LIST|로비:3
+← ENTER|민수
+← MEMBERS|로비|재우|지수|재웅|민수
+← ROOM_LIST|로비:4
+← LEAVE|재웅
+← MEMBERS|로비|재우|지수|민수
+← ROOM_LIST|로비:3|스터디:1
+← ROOM_JOINED|스터디
+← MEMBERS|스터디|재웅|재우
+← ROOM_LIST|로비:2|스터디:2
+← ROOM_LIST|로비:1|스터디:2|게임:1
+← ROOM_LIST|로비:0|스터디:2|게임:2
+← EMOJI|재웅|smile
+← VOTE|OPEN|재웅|발표 연습 언제 할까요?|월요일:0|화요일:0
+← VOTE|OPEN|재웅|발표 연습 언제 할까요?|월요일:0|화요일:1
+← VOTE|OPEN|재웅|발표 연습 언제 할까요?|월요일:0|화요일:2
+← VOTE_FAIL|이미 투표했습니다.
+← VOTE_FAIL|투표를 만든 사람만 끝낼 수 있습니다.
+← VOTE|CLOSED|재웅|발표 연습 언제 할까요?|월요일:0|화요일:2
+← ROOM_LIST|로비:0|스터디:2|게임:1
+← ROOM_JOINED|로비
+← MEMBERS|로비|재우
+← ROOM_LIST|로비:1|스터디:1|게임:1
+← ROOM_LIST|로비:1|스터디:1
+← ROOM_LIST|로비:1
+
+===== 민수 =====
+← LOGIN_OK|민수
+← ROOM_JOINED|로비
+← MEMBERS|로비|재우|지수|재웅|민수
+← ROOM_LIST|로비:4
+← INFO|현재 접속자 4명
+← LEAVE|재웅
+← MEMBERS|로비|재우|지수|민수
+← ROOM_LIST|로비:3|스터디:1
+← LEAVE|재우
+← MEMBERS|로비|지수|민수
+← ROOM_LIST|로비:2|스터디:2
+← ROOM_JOINED|게임
+← MEMBERS|게임|민수
+← ROOM_LIST|로비:1|스터디:2|게임:1
+← ENTER|지수
+← MEMBERS|게임|민수|지수
+← ROOM_LIST|로비:0|스터디:2|게임:2
+← EMOJI|지수|good
+← VOTE|OPEN|민수|게임방 투표|A:0|B:0
+← VOTE|OPEN|민수|게임방 투표|A:1|B:0
+← LEAVE|지수
+← MEMBERS|게임|민수
+← ROOM_LIST|로비:0|스터디:2|게임:1
+← ROOM_LIST|로비:1|스터디:1|게임:1
+
+===== 지수 =====
+← LOGIN_OK|지수
+← ROOM_JOINED|로비
+← MEMBERS|로비|재우|지수
+← ROOM_LIST|로비:2
+← INFO|현재 접속자 2명
+← ENTER|재웅
+← MEMBERS|로비|재우|지수|재웅
+← ROOM_LIST|로비:3
+← ENTER|민수
+← MEMBERS|로비|재우|지수|재웅|민수
+← ROOM_LIST|로비:4
+← LEAVE|재웅
+← MEMBERS|로비|재우|지수|민수
+← ROOM_LIST|로비:3|스터디:1
+← LEAVE|재우
+← MEMBERS|로비|지수|민수
+← ROOM_LIST|로비:2|스터디:2
+← LEAVE|민수
+← MEMBERS|로비|지수
+← ROOM_LIST|로비:1|스터디:2|게임:1
+← ROOM_JOINED|게임
+← MEMBERS|게임|민수|지수
+← ROOM_LIST|로비:0|스터디:2|게임:2
+← CHAT_FAIL|없는 이모티콘입니다.
+← EMOJI|지수|good
+← VOTE|OPEN|민수|게임방 투표|A:0|B:0
+← VOTE|OPEN|민수|게임방 투표|A:1|B:0
